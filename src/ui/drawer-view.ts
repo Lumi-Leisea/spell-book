@@ -1,0 +1,430 @@
+import { renderIconSvg } from "../shared/icons.js";
+import {
+  filterBooksByScope,
+  getBookScopeDescription,
+  getScopeLabel,
+  isBookInScope,
+  shortId,
+  type ScopeFilter,
+} from "../shared/scope.js";
+import {
+  MAX_FLOATING_BOOKS,
+  type BookScope,
+  type PageAnimationStyle,
+  type TouchScrollPreference,
+} from "../shared/types.js";
+import { SpellBookView } from "./book-view.js";
+import type { SpellBookStore } from "./store.js";
+
+export interface DrawerViewOptions {
+  root: HTMLElement;
+  store: SpellBookStore;
+  canFloatWidgets: () => boolean;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export class SpellBookDrawerView {
+  private activeTab: "library" | "settings" = "library";
+  private scopeFilter: ScopeFilter = "in-scope";
+  private inlineBookId: string | null = null;
+  private inlineView: SpellBookView | null = null;
+  private statusNotice: string | null = null;
+  private newBookName = "";
+  private newBookScope: BookScope = "global";
+  private unsubStore: (() => void) | null = null;
+  private destroyed = false;
+
+  constructor(private readonly opts: DrawerViewOptions) {
+    this.unsubStore = opts.store.subscribe(() => {
+      if (!this.destroyed) {
+        this.render();
+      }
+    });
+    this.render();
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.inlineView?.destroy();
+    this.inlineView = null;
+    this.unsubStore?.();
+    this.unsubStore = null;
+    this.opts.root.replaceChildren();
+  }
+
+  private render(): void {
+    if (this.destroyed) return;
+    const { root, store } = this.opts;
+
+    // If an inline book is open in the drawer, let SpellBookView own its own updates unless the book was deleted
+    if (this.inlineBookId) {
+      if (!store.getBook(this.inlineBookId)) {
+        this.closeInlineBook();
+      } else if (this.inlineView) {
+        return;
+      }
+    }
+
+    const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+    if (activeEl && root.contains(activeEl) && activeEl.classList.contains("sb-new-book-input")) {
+      return;
+    }
+
+    const state = store.getState();
+    const activeCtx = store.getActiveContext();
+    const visibleFloating = store.getVisibleFloatingBooks();
+    const canFloat = this.opts.canFloatWidgets();
+
+    const contextSummary = activeCtx.chatId
+      ? `Chat ${escapeHtml(shortId(activeCtx.chatId))}${activeCtx.characterId ? ` · Char ${escapeHtml(shortId(activeCtx.characterId))}` : ""}`
+      : activeCtx.characterId
+        ? `Character ${escapeHtml(shortId(activeCtx.characterId))}`
+        : "Home (Global scope active)";
+
+    root.innerHTML = `
+      <div class="sb-drawer">
+        <div class="sb-drawer-header">
+          <div class="sb-drawer-title">
+            ${renderIconSvg("wizard-hat", 18)}
+            <span>Spell Book</span>
+          </div>
+          <span class="sb-hint">${visibleFloating.length}/${MAX_FLOATING_BOOKS} floating</span>
+        </div>
+
+        <div class="sb-context-bar">
+          <span>${contextSummary}</span>
+          ${!canFloat ? `<span style="color:#fbbf24;">Float permission off — inline mode active</span>` : ""}
+        </div>
+
+        ${
+          this.statusNotice
+            ? `<div class="sb-context-bar" style="border-color:var(--sb-accent);color:var(--sb-text);">
+                <span>${escapeHtml(this.statusNotice)}</span>
+                <button type="button" class="sb-btn sb-btn-icon" data-drawer-action="dismiss-notice">✕</button>
+              </div>`
+            : ""
+        }
+
+        <div class="sb-tabs" role="tablist">
+          <button type="button" class="sb-tab-btn${this.activeTab === "library" ? " is-active" : ""}" data-drawer-tab="library" role="tab">Library (${state.books.length})</button>
+          <button type="button" class="sb-tab-btn${this.activeTab === "settings" ? " is-active" : ""}" data-drawer-tab="settings" role="tab">Settings</button>
+        </div>
+
+        ${
+          this.activeTab === "library"
+            ? this.renderLibraryHtml(canFloat)
+            : this.renderSettingsHtml()
+        }
+      </div>
+    `;
+
+    this.bindEvents();
+  }
+
+  private renderLibraryHtml(canFloat: boolean): string {
+    const { store } = this.opts;
+    const state = store.getState();
+    const activeCtx = store.getActiveContext();
+
+    if (!store.isLoaded()) {
+      return `<div class="sb-empty">Loading your Spell Books…</div>`;
+    }
+
+    const filters: Array<{ id: ScopeFilter; label: string }> = [
+      { id: "in-scope", label: "In Scope" },
+      { id: "all", label: "All" },
+      { id: "global", label: "Global" },
+      { id: "character", label: "Character" },
+      { id: "chat", label: "Chat" },
+    ];
+
+    const filteredBooks = filterBooksByScope(state.books, this.scopeFilter, activeCtx);
+
+    const cardsHtml = filteredBooks
+      .map((book) => {
+        const inScope = isBookInScope(book, activeCtx);
+        const isFloatingNow = book.windowState.isOpen && inScope;
+        const pageTotal = book.entries.reduce((sum, e) => sum + e.pages.length, 0);
+        return `
+          <div class="sb-book-card${inScope ? "" : " is-out-of-scope"}">
+            <div class="sb-book-card-top">
+              <div style="display:flex;align-items:center;gap:7px;min-width:0;">
+                ${renderIconSvg(book.icon, 16)}
+                <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(book.name)}</strong>
+              </div>
+              <span class="sb-scope-badge" data-scope="${book.scope}">${getScopeLabel(book.scope)}</span>
+            </div>
+            <div class="sb-book-card-meta">
+              ${escapeHtml(getBookScopeDescription(book, activeCtx))} · ${book.entries.length} ${book.entries.length === 1 ? "note" : "notes"} (${pageTotal}p)
+            </div>
+            <div class="sb-book-card-actions">
+              ${
+                canFloat
+                  ? `<button type="button" class="sb-btn${isFloatingNow ? " sb-btn-primary" : ""}" data-book-action="toggle-float" data-book-id="${escapeHtml(book.id)}" ${!inScope && !book.windowState.isOpen ? "disabled" : ""} title="${inScope ? "Toggle floating window (supports Desktop pop-out)" : "Switch to this book's chat/character to float it"}">${isFloatingNow ? "Hide Float" : "Float"}</button>`
+                  : ""
+              }
+              <button type="button" class="sb-btn" data-book-action="open-inline" data-book-id="${escapeHtml(book.id)}">Read Here</button>
+              <button type="button" class="sb-btn" data-book-action="duplicate" data-book-id="${escapeHtml(book.id)}">Duplicate</button>
+              <button type="button" class="sb-btn sb-btn-danger" data-book-action="delete" data-book-id="${escapeHtml(book.id)}" ${state.books.length <= 1 ? "disabled" : ""}>Delete</button>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    return `
+      <div class="sb-settings-section">
+        <div class="sb-label">Create New Spell Book</div>
+        <input type="text" class="sb-input sb-new-book-input" placeholder="Book title (e.g. Session Notes, Lore)…" value="${escapeHtml(this.newBookName)}" />
+        <div class="sb-field-row">
+          <select class="sb-select sb-new-book-scope" aria-label="New book scope">
+            <option value="global"${this.newBookScope === "global" ? " selected" : ""}>Global (always available)</option>
+            <option value="character"${this.newBookScope === "character" ? " selected" : ""}${!activeCtx.characterId ? " disabled" : ""}>Character-specific${activeCtx.characterId ? "" : " (open a character chat)"}</option>
+            <option value="chat"${this.newBookScope === "chat" ? " selected" : ""}${!activeCtx.chatId ? " disabled" : ""}>Chat-specific${activeCtx.chatId ? "" : " (open a chat)"}</option>
+          </select>
+          <button type="button" class="sb-btn sb-btn-primary" data-drawer-action="create-book">+ Create</button>
+        </div>
+      </div>
+
+      <div class="sb-filter-pills">
+        ${filters
+          .map(
+            (f) =>
+              `<button type="button" class="sb-btn${this.scopeFilter === f.id ? " is-active" : ""}" data-scope-filter="${f.id}">${f.label}</button>`,
+          )
+          .join("")}
+      </div>
+
+      <div class="sb-book-cards">
+        ${
+          cardsHtml ||
+          `<div class="sb-empty">No books match <strong>${escapeHtml(this.scopeFilter)}</strong>. Create one above or switch filters.</div>`
+        }
+      </div>
+    `;
+  }
+
+  private renderSettingsHtml(): string {
+    const s = this.opts.store.getState().settings;
+    return `
+      <div class="sb-settings-section">
+        <div class="sb-field">
+          <label class="sb-label">Glass Opacity (${Math.round(s.glassOpacity * 100)}%)</label>
+          <input type="range" min="0.2" max="0.98" step="0.02" data-global-setting="glassOpacity" value="${s.glassOpacity}" />
+        </div>
+
+        <div class="sb-field">
+          <label class="sb-label">Font Scale (${Math.round(s.fontScale * 100)}%)</label>
+          <input type="range" min="0.75" max="1.35" step="0.05" data-global-setting="fontScale" value="${s.fontScale}" />
+        </div>
+
+        <div class="sb-field-row">
+          <div class="sb-field" style="flex:1;">
+            <label class="sb-label">Page Animation</label>
+            <select class="sb-select" data-global-setting="pageAnimation">
+              <option value="flip"${s.pageAnimation === "flip" ? " selected" : ""}>Flip</option>
+              <option value="fade"${s.pageAnimation === "fade" ? " selected" : ""}>Fade</option>
+              <option value="slide"${s.pageAnimation === "slide" ? " selected" : ""}>Slide</option>
+              <option value="none"${s.pageAnimation === "none" ? " selected" : ""}>None</option>
+            </select>
+          </div>
+          <div class="sb-field" style="flex:1;">
+            <label class="sb-label">Speed (${s.pageAnimationSpeedMs}ms)</label>
+            <input type="range" min="80" max="600" step="20" data-global-setting="pageAnimationSpeedMs" value="${s.pageAnimationSpeedMs}" />
+          </div>
+        </div>
+
+        <div class="sb-field-row">
+          <label class="sb-label">Auto-Paginate Char Limit</label>
+          <input type="number" class="sb-input" style="width:100px;" min="600" max="12000" step="200" data-global-setting="paginateCharLimit" value="${s.paginateCharLimit}" />
+        </div>
+
+        <label class="sb-field-row" style="cursor:pointer;">
+          <span class="sb-label">Double-click page to edit</span>
+          <input type="checkbox" data-global-setting="doubleClickToEdit"${s.doubleClickToEdit ? " checked" : ""} />
+        </label>
+
+        <label class="sb-field-row" style="cursor:pointer;">
+          <span class="sb-label">Snap floating books to screen edges</span>
+          <input type="checkbox" data-global-setting="snapToEdge"${s.snapToEdge ? " checked" : ""} />
+        </label>
+
+        <div class="sb-field">
+          <label class="sb-label">iOS PWA Touch Scroll Policy</label>
+          <select class="sb-select" data-global-setting="touchScrollMode">
+            <option value="guarded"${s.touchScrollMode === "guarded" ? " selected" : ""}>Guarded (Lumiverse default)</option>
+            <option value="native"${s.touchScrollMode === "native" ? " selected" : ""}>Native (unrestricted inside widget)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="sb-settings-section">
+        <div class="sb-label">Backup & Restore</div>
+        <div class="sb-book-card-actions">
+          <button type="button" class="sb-btn" data-drawer-action="export-json">Export JSON</button>
+          <label class="sb-btn" style="cursor:pointer;">Import JSON<input type="file" accept="application/json" class="sb-import-file" style="display:none;" /></label>
+          <button type="button" class="sb-btn sb-btn-danger" data-drawer-action="reset-all">Reset Defaults</button>
+        </div>
+        <p class="sb-hint">
+          Lumiverse Desktop pop-out windows automatically sync every edit in real time via the backend worker.
+        </p>
+      </div>
+    `;
+  }
+
+  private openInlineBook(bookId: string): void {
+    this.inlineBookId = bookId;
+    this.inlineView?.destroy();
+    const { root, store } = this.opts;
+    root.replaceChildren();
+    const host = document.createElement("div");
+    host.style.height = "100%";
+    host.style.padding = "8px";
+    root.appendChild(host);
+
+    this.inlineView = new SpellBookView({
+      container: host,
+      store,
+      bookId,
+      mode: "inline",
+      onClose: () => this.closeInlineBook(),
+      onSelectBook: (nextId) => {
+        this.inlineBookId = nextId;
+        this.inlineView?.setBookId(nextId);
+      },
+    });
+  }
+
+  private closeInlineBook(): void {
+    this.inlineBookId = null;
+    this.inlineView?.destroy();
+    this.inlineView = null;
+    this.render();
+  }
+
+  private bindEvents(): void {
+    const { root, store } = this.opts;
+
+    root.querySelectorAll<HTMLElement>("[data-drawer-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.activeTab = btn.dataset.drawerTab === "settings" ? "settings" : "library";
+        this.render();
+      });
+    });
+
+    root.querySelectorAll<HTMLElement>("[data-scope-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.scopeFilter = (btn.dataset.scopeFilter as ScopeFilter) ?? "in-scope";
+        this.render();
+      });
+    });
+
+    const newNameInput = root.querySelector<HTMLInputElement>(".sb-new-book-input");
+    newNameInput?.addEventListener("input", () => {
+      this.newBookName = newNameInput.value;
+    });
+
+    const newScopeSelect = root.querySelector<HTMLSelectElement>(".sb-new-book-scope");
+    newScopeSelect?.addEventListener("change", () => {
+      this.newBookScope = (newScopeSelect.value as BookScope) ?? "global";
+    });
+
+    root.querySelectorAll<HTMLElement>("[data-drawer-action]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const action = btn.dataset.drawerAction;
+        if (action === "dismiss-notice") {
+          this.statusNotice = null;
+          this.render();
+        } else if (action === "create-book") {
+          const created = store.createBook({
+            name: this.newBookName.trim() || "New Spell Book",
+            scope: this.newBookScope,
+            openImmediately: this.opts.canFloatWidgets(),
+          });
+          this.newBookName = "";
+          this.statusNotice = `Created "${created.name}" (${getScopeLabel(created.scope)}).`;
+          this.render();
+        } else if (action === "export-json") {
+          const json = store.exportStateJson();
+          const blob = new Blob([json], { type: "application/json" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = "lumiverse-spell-book-backup.json";
+          a.click();
+          URL.revokeObjectURL(url);
+          this.statusNotice = "Exported Spell Book backup JSON.";
+          this.render();
+        } else if (action === "reset-all") {
+          store.resetToDefault();
+          this.statusNotice = "Reset Spell Book to default starter tome.";
+          this.render();
+        }
+      });
+    });
+
+    const importFile = root.querySelector<HTMLInputElement>(".sb-import-file");
+    importFile?.addEventListener("change", async () => {
+      const file = importFile.files?.[0];
+      if (!file) return;
+      const text = await file.text();
+      const result = store.importStateJson(text);
+      this.statusNotice = result.ok ? "Imported Spell Book backup." : (result.error ?? "Import failed.");
+      this.render();
+    });
+
+    root.querySelectorAll<HTMLElement>("[data-book-action]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const action = btn.dataset.bookAction;
+        const bookId = btn.dataset.bookId;
+        if (!bookId) return;
+        const book = store.getBook(bookId);
+        if (!book) return;
+
+        if (action === "toggle-float") {
+          const nextOpen = !(book.windowState.isOpen && isBookInScope(book, store.getActiveContext()));
+          const res = store.setBookOpen(bookId, nextOpen);
+          if (!res.ok && res.reason) {
+            this.statusNotice = res.reason;
+            this.render();
+          }
+        } else if (action === "open-inline") {
+          this.openInlineBook(bookId);
+        } else if (action === "duplicate") {
+          store.duplicateBook(bookId);
+        } else if (action === "delete") {
+          store.deleteBook(bookId);
+        }
+      });
+    });
+
+    root.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-global-setting]").forEach((el) => {
+      const key = el.dataset.globalSetting;
+      if (!key) return;
+      const eventName = el.type === "range" ? "input" : "change";
+      el.addEventListener(eventName, () => {
+        if (key === "glassOpacity") store.updateSettings({ glassOpacity: Number(el.value) });
+        if (key === "fontScale") store.updateSettings({ fontScale: Number(el.value) });
+        if (key === "pageAnimation") store.updateSettings({ pageAnimation: el.value as PageAnimationStyle });
+        if (key === "pageAnimationSpeedMs") store.updateSettings({ pageAnimationSpeedMs: Number(el.value) });
+        if (key === "paginateCharLimit") store.updateSettings({ paginateCharLimit: Number(el.value) });
+        if (key === "doubleClickToEdit" && el instanceof HTMLInputElement) {
+          store.updateSettings({ doubleClickToEdit: el.checked });
+        }
+        if (key === "snapToEdge" && el instanceof HTMLInputElement) {
+          store.updateSettings({ snapToEdge: el.checked });
+        }
+        if (key === "touchScrollMode") {
+          store.updateSettings({ touchScrollMode: el.value as TouchScrollPreference });
+        }
+      });
+    });
+  }
+}

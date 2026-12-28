@@ -1,0 +1,14 @@
+{
+  "version": "0.1.0",
+  "name": "Spell Book",
+  "identifier": "spell_book",
+  "author": "Eleisea",
+  "github": "https://github.com/Lumi-Leisea/spell-book",
+  "homepage": "https://github.com/Lumi-Leisea/spell-book",
+  "description": "A glassmorphism multi-book Markdown notepad for Lumiverse with Global, Character, and Chat scopes, page-turn animations, and Lumiverse Desktop pop-out windows.",
+  "permissions": ["ui_panels"],
+  "entry_backend": "dist/backend.js",
+  "entry_frontend": "dist/frontend.js",
+  "entry_frontend_widget": "dist/widget.js",
+  "minimum_lumiverse_version": "1.3.0"
+}
