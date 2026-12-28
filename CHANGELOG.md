@@ -7,11 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.1.1] - 2026-12-28 13:59:38 -05:00 (`c1ce2b6`)
+## [0.1.1] - 2026-12-28 14:05:06 -05:00 (`d6a0c48`, `c1ce2b6`)
 
 ### Added
 
-- **Floating Launcher Orb Widget**:
+- **Customizable Floating Widget Icon & Decoration** (`d6a0c48`, 2026-12-28 14:05:06 -05:00):
+  - Added Luminote-inspired launcher customization in the Drawer Settings tab with live preview: built-in SVG icon picker, custom image/GIF/MP4/WebM icon URL or local upload (`launcherIconUrl`, `launcherIconMime`), optional decoration frame overlay (`launcherDecorUrl`, `launcherDecorMime`, using Lumiverse `--decoration-to-avatar-ratio` / `--custom-avatar-avatar-decoration-border-position` layering), plus in-place Size (`36px–80px`), Roundness (`0%–50%`), and Opacity (`25%–100%`) sliders with zero widget teardown flicker.
+  - Added automatic `<video>` pause/cleanup on launcher teardown and unit tests verifying in-place resize, custom GIF icon, and WebM decoration rendering.
+- **Floating Launcher Orb Widget** (`c1ce2b6`, 2026-12-28 13:59:38 -05:00):
   - Added a draggable 48×48 glassmorphism floating launcher button (`ctx.ui.createFloatWidget` at index `0`) that opens or hides the active in-scope Spell Book floating window with a single click and displays an open-book count badge.
   - Persisted launcher screen coordinates (`launcherX`, `launcherY`) across sessions and added a drag-distance guard so dragging never accidentally toggles books.
   - Added a **Show floating Spell Book launcher button** toggle in the Drawer Settings tab (`showFloatingLauncher`, enabled by default).
