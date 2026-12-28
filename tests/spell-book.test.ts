@@ -462,11 +462,14 @@ describe("Scoping, Floating Widgets, Desktop Pop-Outs, and Lifecycle", () => {
     stopBackend();
   });
 
-  test("mounts floating launcher orb widget at index 0 and toggles open books cleanly", async () => {
+  test("mounts floating launcher orb widget at index 0 and updates custom icon, decoration, and size in-place", async () => {
     const host = createMockHost();
     const stopBackend = registerSpellBookBackend(host.backendApi);
     const fe = host.createFrontendContext("main-launcher");
-    const teardown = setup(fe.ctx);
+    const store = new SpellBookStore(fe.ctx);
+    const { FloatWidgetManager } = await import("../src/ui/float-manager.js");
+    const manager = new FloatWidgetManager(fe.ctx, store);
+    store.start();
 
     await Bun.sleep(25);
     // Index 0 is the 48x48 floating launcher orb
@@ -475,7 +478,28 @@ describe("Scoping, Floating Widgets, Desktop Pop-Outs, and Lifecycle", () => {
     expect(fe.createdWidgets[0]!.height).toBe(48);
     expect(fe.createdWidgets[0]!.handle.root.innerHTML).toContain("sb-launcher");
 
-    teardown();
+    // Customize size, radius, custom image icon, and video decoration in-place (no teardown/recreate)
+    store.updateSettings({
+      launcherSize: 64,
+      launcherRadius: 24,
+      launcherIconUrl: "https://example.com/grimoire.gif",
+      launcherIconMime: "image/gif",
+      launcherDecorUrl: "https://example.com/frame.webm",
+      launcherDecorMime: "video/webm",
+    });
+
+    expect(fe.createdWidgets.length).toBe(1);
+    expect(fe.createdWidgets[0]!.width).toBe(64);
+    expect(fe.createdWidgets[0]!.height).toBe(64);
+    const html = fe.createdWidgets[0]!.handle.root.innerHTML;
+    expect(html).toContain("is-custom-icon");
+    expect(html).toContain("is-decorated");
+    expect(html).toContain('src="https://example.com/grimoire.gif"');
+    expect(html).toContain('<video class="sb-launcher-decor"');
+    expect(html).toContain("border-radius:24%");
+
+    manager.destroy();
+    store.destroy();
     expect(fe.createdWidgets[0]!.destroyed).toBe(true);
     stopBackend();
   });

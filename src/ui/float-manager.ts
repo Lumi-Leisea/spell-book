@@ -14,6 +14,26 @@ interface ManagedFloat {
 interface ManagedLauncher {
   handle: SpindleFloatWidgetHandle;
   unsubDragEnd: () => void;
+  lastSize: number;
+  lastSignature: string;
+}
+
+function escapeAttr(val: string): string {
+  return val.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function isVideoMedia(url: string, mime: string | null): boolean {
+  if (mime?.toLowerCase().startsWith("video/")) return true;
+  if (/^data:video\//i.test(url)) return true;
+  return /\.(mp4|webm|mov)(\?|#|$)/i.test(url);
+}
+
+function renderLauncherMediaTag(className: string, url: string, mime: string | null): string {
+  const safeUrl = escapeAttr(url);
+  if (isVideoMedia(url, mime)) {
+    return `<video class="${className}" src="${safeUrl}" autoplay loop muted playsinline preload="metadata" aria-hidden="true" draggable="false"></video>`;
+  }
+  return `<img class="${className}" src="${safeUrl}" alt="" draggable="false" />`;
 }
 
 export class FloatWidgetManager {
@@ -80,12 +100,13 @@ export class FloatWidgetManager {
 
   private mountLauncher(): void {
     const settings = this.store.getState().settings;
+    const size = settings.launcherSize;
     let handle: SpindleFloatWidgetHandle;
 
     try {
       handle = this.ctx.ui.createFloatWidget({
-        width: 48,
-        height: 48,
+        width: size,
+        height: size,
         initialPosition: { x: settings.launcherX, y: settings.launcherY },
         snapToEdge: settings.snapToEdge,
         tooltip: "Open Spell Book",
@@ -96,8 +117,9 @@ export class FloatWidgetManager {
       return;
     }
 
-    handle.root.style.width = "48px";
-    handle.root.style.height = "48px";
+    handle.root.style.width = `${size}px`;
+    handle.root.style.height = `${size}px`;
+    handle.root.style.opacity = String(settings.launcherOpacity);
 
     const unsubDragEnd = handle.onDragEnd((pos) => {
       if (this.destroyed) return;
@@ -107,23 +129,80 @@ export class FloatWidgetManager {
       });
     });
 
-    this.launcher = { handle, unsubDragEnd };
+    this.launcher = { handle, unsubDragEnd, lastSize: size, lastSignature: "" };
   }
 
   private renderLauncher(openCount: number): void {
     if (!this.launcher) return;
-    const root = this.launcher.handle.root;
+    const settings = this.store.getState().settings;
+    const { handle } = this.launcher;
+    const root = handle.root;
+
+    // In-place size & style updates without tearing down widget DOM
+    const size = settings.launcherSize;
+    if (size !== this.launcher.lastSize) {
+      this.launcher.lastSize = size;
+      handle.setSize?.(size, size);
+      root.style.width = `${size}px`;
+      root.style.height = `${size}px`;
+    }
+    root.style.opacity = String(settings.launcherOpacity);
+
+    const sig = [
+      openCount,
+      settings.launcherRadius,
+      settings.launcherIcon,
+      settings.launcherIconUrl ?? "",
+      settings.launcherIconMime ?? "",
+      settings.launcherDecorUrl ?? "",
+      settings.launcherDecorMime ?? "",
+    ].join("|");
+
+    if (sig === this.launcher.lastSignature) return;
+    this.launcher.lastSignature = sig;
+
     const title =
       openCount > 0
         ? `Spell Book (${openCount} open — click to hide)`
         : "Open Spell Book";
 
+    const hasCustomIcon = Boolean(settings.launcherIconUrl);
+    const hasDecor = Boolean(settings.launcherDecorUrl);
+    const iconSvgSize = Math.max(18, Math.round(size * 0.46));
+
+    const innerMedia = hasCustomIcon
+      ? renderLauncherMediaTag("sb-launcher-media", settings.launcherIconUrl!, settings.launcherIconMime)
+      : renderIconSvg(settings.launcherIcon, iconSvgSize);
+
+    const decorMedia = hasDecor
+      ? renderLauncherMediaTag("sb-launcher-decor", settings.launcherDecorUrl!, settings.launcherDecorMime)
+      : "";
+
+    const classes = [
+      "sb-launcher",
+      openCount > 0 ? "is-open" : "",
+      hasCustomIcon ? "is-custom-icon" : "",
+      hasDecor ? "is-decorated" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
     root.innerHTML = `
-      <button type="button" class="sb-launcher${openCount > 0 ? " is-open" : ""}" title="${title}" aria-label="${title}">
-        ${renderIconSvg("wizard-hat", 22)}
+      <button type="button" class="${classes}" style="border-radius:${settings.launcherRadius}%;" title="${escapeAttr(title)}" aria-label="${escapeAttr(title)}">
+        ${innerMedia}
+        ${decorMedia}
         ${openCount > 0 ? `<span class="sb-launcher-badge">${openCount}</span>` : ""}
       </button>
     `;
+
+    root.querySelectorAll?.<HTMLVideoElement>("video").forEach((video) => {
+      video.muted = true;
+      try {
+        void video.play();
+      } catch {
+        // Ignore autoplay restrictions
+      }
+    });
 
     const btn = root.querySelector<HTMLButtonElement>(".sb-launcher");
     if (!btn) return;
@@ -144,6 +223,13 @@ export class FloatWidgetManager {
 
   private destroyLauncher(): void {
     if (!this.launcher) return;
+    this.launcher.handle.root.querySelectorAll?.<HTMLVideoElement>("video").forEach((video) => {
+      try {
+        video.pause();
+      } catch {
+        // noop
+      }
+    });
     this.launcher.unsubDragEnd();
     try {
       this.launcher.handle.destroy();

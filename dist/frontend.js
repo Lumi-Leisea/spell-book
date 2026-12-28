@@ -856,6 +856,51 @@ class SpellBookView {
 }
 
 // src/ui/drawer-view.ts
+function readMediaAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader;
+    reader.onerror = () => reject(new Error("Failed to read file."));
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!dataUrl) {
+        reject(new Error("Empty file data."));
+        return;
+      }
+      if (file.type === "image/gif" || file.type.startsWith("video/") || typeof Image === "undefined") {
+        resolve({ url: dataUrl, mime: file.type || "image/png" });
+        return;
+      }
+      const img = new Image;
+      img.onload = () => {
+        try {
+          const maxDim = 256;
+          let width = img.width;
+          let height = img.height;
+          if (width > maxDim || height > maxDim) {
+            const scale = Math.min(maxDim / width, maxDim / height);
+            width = Math.round(width * scale);
+            height = Math.round(height * scale);
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx2d = canvas.getContext("2d");
+          if (!ctx2d) {
+            resolve({ url: dataUrl, mime: file.type || "image/png" });
+            return;
+          }
+          ctx2d.drawImage(img, 0, 0, width, height);
+          resolve({ url: canvas.toDataURL("image/webp", 0.85), mime: "image/webp" });
+        } catch {
+          resolve({ url: dataUrl, mime: file.type || "image/png" });
+        }
+      };
+      img.onerror = () => resolve({ url: dataUrl, mime: file.type || "image/png" });
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 function escapeHtml2(text) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
@@ -1042,11 +1087,6 @@ class SpellBookDrawerView {
         </label>
 
         <label class="sb-field-row" style="cursor:pointer;">
-          <span class="sb-label">Show floating Spell Book launcher button</span>
-          <input type="checkbox" data-global-setting="showFloatingLauncher"${s.showFloatingLauncher ? " checked" : ""} />
-        </label>
-
-        <label class="sb-field-row" style="cursor:pointer;">
           <span class="sb-label">Snap floating books to screen edges</span>
           <input type="checkbox" data-global-setting="snapToEdge"${s.snapToEdge ? " checked" : ""} />
         </label>
@@ -1057,6 +1097,64 @@ class SpellBookDrawerView {
             <option value="guarded"${s.touchScrollMode === "guarded" ? " selected" : ""}>Guarded (Lumiverse default)</option>
             <option value="native"${s.touchScrollMode === "native" ? " selected" : ""}>Native (unrestricted inside widget)</option>
           </select>
+        </div>
+      </div>
+
+      <div class="sb-settings-section">
+        <div class="sb-field-row">
+          <strong style="font-size:13px;">Floating Launcher Widget</strong>
+          <div style="width:40px;height:40px;flex-shrink:0;opacity:${s.launcherOpacity};">
+            <div class="sb-launcher${s.launcherIconUrl ? " is-custom-icon" : ""}${s.launcherDecorUrl ? " is-decorated" : ""}" style="border-radius:${s.launcherRadius}%;pointer-events:none;">
+              ${s.launcherIconUrl ? `<img class="sb-launcher-media" src="${escapeHtml2(s.launcherIconUrl)}" alt="" />` : renderIconSvg(s.launcherIcon, 20)}
+              ${s.launcherDecorUrl ? `<img class="sb-launcher-decor" src="${escapeHtml2(s.launcherDecorUrl)}" alt="" />` : ""}
+            </div>
+          </div>
+        </div>
+
+        <label class="sb-field-row" style="cursor:pointer;">
+          <span class="sb-label">Show floating Spell Book launcher button</span>
+          <input type="checkbox" data-global-setting="showFloatingLauncher"${s.showFloatingLauncher ? " checked" : ""} />
+        </label>
+
+        <div class="sb-field-row">
+          <div class="sb-field" style="flex:1;">
+            <label class="sb-label">Size (${s.launcherSize}px)</label>
+            <input type="range" min="36" max="80" step="2" data-global-setting="launcherSize" value="${s.launcherSize}" />
+          </div>
+          <div class="sb-field" style="flex:1;">
+            <label class="sb-label">Roundness (${s.launcherRadius}%)</label>
+            <input type="range" min="0" max="50" step="2" data-global-setting="launcherRadius" value="${s.launcherRadius}" />
+          </div>
+        </div>
+
+        <div class="sb-field">
+          <label class="sb-label">Launcher Opacity (${Math.round(s.launcherOpacity * 100)}%)</label>
+          <input type="range" min="0.25" max="1" step="0.05" data-global-setting="launcherOpacity" value="${s.launcherOpacity}" />
+        </div>
+
+        <div class="sb-field">
+          <label class="sb-label">Built-in Icon</label>
+          <div class="sb-icon-grid">
+            ${SPELL_ICON_IDS.map((id) => `<button type="button" class="sb-btn sb-btn-icon${!s.launcherIconUrl && s.launcherIcon === id ? " is-active" : ""}" data-launcher-icon="${id}" title="${SPELL_ICON_LABELS[id]}">${renderIconSvg(id, 15)}</button>`).join("")}
+          </div>
+        </div>
+
+        <div class="sb-field">
+          <label class="sb-label">Custom Widget Icon (Image, GIF, or Video)</label>
+          <div class="sb-field-row">
+            <input type="url" class="sb-input" data-global-setting="launcherIconUrl" placeholder="https://… or upload" value="${escapeHtml2(s.launcherIconUrl ?? "")}" />
+            <label class="sb-btn" style="cursor:pointer;">Upload<input type="file" accept="image/*,video/webm,video/mp4" class="sb-launcher-icon-file" style="display:none;" /></label>
+            ${s.launcherIconUrl ? `<button type="button" class="sb-btn sb-btn-danger" data-drawer-action="clear-launcher-icon">Clear</button>` : ""}
+          </div>
+        </div>
+
+        <div class="sb-field">
+          <label class="sb-label">Icon Decoration Frame (Optional overlay)</label>
+          <div class="sb-field-row">
+            <input type="url" class="sb-input" data-global-setting="launcherDecorUrl" placeholder="https://… or upload" value="${escapeHtml2(s.launcherDecorUrl ?? "")}" />
+            <label class="sb-btn" style="cursor:pointer;">Upload<input type="file" accept="image/*,video/webm,video/mp4" class="sb-launcher-decor-file" style="display:none;" /></label>
+            ${s.launcherDecorUrl ? `<button type="button" class="sb-btn sb-btn-danger" data-drawer-action="clear-launcher-decor">Clear</button>` : ""}
+          </div>
         </div>
       </div>
 
@@ -1152,8 +1250,49 @@ class SpellBookDrawerView {
           store.resetToDefault();
           this.statusNotice = "Reset Spell Book to default starter tome.";
           this.render();
+        } else if (action === "clear-launcher-icon") {
+          store.updateSettings({ launcherIconUrl: null, launcherIconMime: null });
+          this.render();
+        } else if (action === "clear-launcher-decor") {
+          store.updateSettings({ launcherDecorUrl: null, launcherDecorMime: null });
+          this.render();
         }
       });
+    });
+    root.querySelectorAll("[data-launcher-icon]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const iconId = btn.dataset.launcherIcon;
+        store.updateSettings({ launcherIcon: iconId, launcherIconUrl: null, launcherIconMime: null });
+        this.render();
+      });
+    });
+    const launcherIconFile = root.querySelector(".sb-launcher-icon-file");
+    launcherIconFile?.addEventListener("change", async () => {
+      const file = launcherIconFile.files?.[0];
+      if (!file)
+        return;
+      try {
+        const media = await readMediaAsDataUrl(file);
+        store.updateSettings({ launcherIconUrl: media.url, launcherIconMime: media.mime });
+        this.render();
+      } catch {
+        this.statusNotice = "Could not load launcher icon file.";
+        this.render();
+      }
+    });
+    const launcherDecorFile = root.querySelector(".sb-launcher-decor-file");
+    launcherDecorFile?.addEventListener("change", async () => {
+      const file = launcherDecorFile.files?.[0];
+      if (!file)
+        return;
+      try {
+        const media = await readMediaAsDataUrl(file);
+        store.updateSettings({ launcherDecorUrl: media.url, launcherDecorMime: media.mime });
+        this.render();
+      } catch {
+        this.statusNotice = "Could not load decoration file.";
+        this.render();
+      }
     });
     const importFile = root.querySelector(".sb-import-file");
     importFile?.addEventListener("change", async () => {
@@ -1212,6 +1351,18 @@ class SpellBookDrawerView {
         if (key === "showFloatingLauncher" && el instanceof HTMLInputElement) {
           store.updateSettings({ showFloatingLauncher: el.checked });
         }
+        if (key === "launcherSize")
+          store.updateSettings({ launcherSize: Number(el.value) });
+        if (key === "launcherRadius")
+          store.updateSettings({ launcherRadius: Number(el.value) });
+        if (key === "launcherOpacity")
+          store.updateSettings({ launcherOpacity: Number(el.value) });
+        if (key === "launcherIconUrl") {
+          store.updateSettings({ launcherIconUrl: el.value.trim() || null, launcherIconMime: null });
+        }
+        if (key === "launcherDecorUrl") {
+          store.updateSettings({ launcherDecorUrl: el.value.trim() || null, launcherDecorMime: null });
+        }
         if (key === "snapToEdge" && el instanceof HTMLInputElement) {
           store.updateSettings({ snapToEdge: el.checked });
         }
@@ -1224,6 +1375,24 @@ class SpellBookDrawerView {
 }
 
 // src/ui/float-manager.ts
+function escapeAttr2(val) {
+  return val.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function isVideoMedia(url, mime) {
+  if (mime?.toLowerCase().startsWith("video/"))
+    return true;
+  if (/^data:video\//i.test(url))
+    return true;
+  return /\.(mp4|webm|mov)(\?|#|$)/i.test(url);
+}
+function renderLauncherMediaTag(className, url, mime) {
+  const safeUrl = escapeAttr2(url);
+  if (isVideoMedia(url, mime)) {
+    return `<video class="${className}" src="${safeUrl}" autoplay loop muted playsinline preload="metadata" aria-hidden="true" draggable="false"></video>`;
+  }
+  return `<img class="${className}" src="${safeUrl}" alt="" draggable="false" />`;
+}
+
 class FloatWidgetManager {
   ctx;
   store;
@@ -1278,11 +1447,12 @@ class FloatWidgetManager {
   }
   mountLauncher() {
     const settings = this.store.getState().settings;
+    const size = settings.launcherSize;
     let handle;
     try {
       handle = this.ctx.ui.createFloatWidget({
-        width: 48,
-        height: 48,
+        width: size,
+        height: size,
         initialPosition: { x: settings.launcherX, y: settings.launcherY },
         snapToEdge: settings.snapToEdge,
         tooltip: "Open Spell Book",
@@ -1292,8 +1462,9 @@ class FloatWidgetManager {
       this.floatPermissionAvailable = false;
       return;
     }
-    handle.root.style.width = "48px";
-    handle.root.style.height = "48px";
+    handle.root.style.width = `${size}px`;
+    handle.root.style.height = `${size}px`;
+    handle.root.style.opacity = String(settings.launcherOpacity);
     const unsubDragEnd = handle.onDragEnd((pos) => {
       if (this.destroyed)
         return;
@@ -1302,19 +1473,59 @@ class FloatWidgetManager {
         launcherY: Math.round(pos.y)
       });
     });
-    this.launcher = { handle, unsubDragEnd };
+    this.launcher = { handle, unsubDragEnd, lastSize: size, lastSignature: "" };
   }
   renderLauncher(openCount) {
     if (!this.launcher)
       return;
-    const root = this.launcher.handle.root;
+    const settings = this.store.getState().settings;
+    const { handle } = this.launcher;
+    const root = handle.root;
+    const size = settings.launcherSize;
+    if (size !== this.launcher.lastSize) {
+      this.launcher.lastSize = size;
+      handle.setSize?.(size, size);
+      root.style.width = `${size}px`;
+      root.style.height = `${size}px`;
+    }
+    root.style.opacity = String(settings.launcherOpacity);
+    const sig = [
+      openCount,
+      settings.launcherRadius,
+      settings.launcherIcon,
+      settings.launcherIconUrl ?? "",
+      settings.launcherIconMime ?? "",
+      settings.launcherDecorUrl ?? "",
+      settings.launcherDecorMime ?? ""
+    ].join("|");
+    if (sig === this.launcher.lastSignature)
+      return;
+    this.launcher.lastSignature = sig;
     const title = openCount > 0 ? `Spell Book (${openCount} open — click to hide)` : "Open Spell Book";
+    const hasCustomIcon = Boolean(settings.launcherIconUrl);
+    const hasDecor = Boolean(settings.launcherDecorUrl);
+    const iconSvgSize = Math.max(18, Math.round(size * 0.46));
+    const innerMedia = hasCustomIcon ? renderLauncherMediaTag("sb-launcher-media", settings.launcherIconUrl, settings.launcherIconMime) : renderIconSvg(settings.launcherIcon, iconSvgSize);
+    const decorMedia = hasDecor ? renderLauncherMediaTag("sb-launcher-decor", settings.launcherDecorUrl, settings.launcherDecorMime) : "";
+    const classes = [
+      "sb-launcher",
+      openCount > 0 ? "is-open" : "",
+      hasCustomIcon ? "is-custom-icon" : "",
+      hasDecor ? "is-decorated" : ""
+    ].filter(Boolean).join(" ");
     root.innerHTML = `
-      <button type="button" class="sb-launcher${openCount > 0 ? " is-open" : ""}" title="${title}" aria-label="${title}">
-        ${renderIconSvg("wizard-hat", 22)}
+      <button type="button" class="${classes}" style="border-radius:${settings.launcherRadius}%;" title="${escapeAttr2(title)}" aria-label="${escapeAttr2(title)}">
+        ${innerMedia}
+        ${decorMedia}
         ${openCount > 0 ? `<span class="sb-launcher-badge">${openCount}</span>` : ""}
       </button>
     `;
+    root.querySelectorAll?.("video").forEach((video) => {
+      video.muted = true;
+      try {
+        video.play();
+      } catch {}
+    });
     const btn = root.querySelector(".sb-launcher");
     if (!btn)
       return;
@@ -1335,6 +1546,11 @@ class FloatWidgetManager {
   destroyLauncher() {
     if (!this.launcher)
       return;
+    this.launcher.handle.root.querySelectorAll?.("video").forEach((video) => {
+      try {
+        video.pause();
+      } catch {}
+    });
     this.launcher.unsubDragEnd();
     try {
       this.launcher.handle.destroy();
@@ -1487,7 +1703,15 @@ var DEFAULT_SETTINGS = {
   touchScrollMode: "guarded",
   showFloatingLauncher: true,
   launcherX: 24,
-  launcherY: 140
+  launcherY: 140,
+  launcherSize: 48,
+  launcherRadius: 50,
+  launcherOpacity: 1,
+  launcherIcon: "wizard-hat",
+  launcherIconUrl: null,
+  launcherIconMime: null,
+  launcherDecorUrl: null,
+  launcherDecorMime: null
 };
 function createDefaultWindowState(index = 0) {
   const offset = index % 4 * 32;
@@ -1526,7 +1750,15 @@ function normalizeSettings(raw) {
     touchScrollMode: VALID_TOUCH_MODES.has(input.touchScrollMode) ? input.touchScrollMode : DEFAULT_SETTINGS.touchScrollMode,
     showFloatingLauncher: typeof input.showFloatingLauncher === "boolean" ? input.showFloatingLauncher : DEFAULT_SETTINGS.showFloatingLauncher,
     launcherX: clamp(Number(input.launcherX), 0, 4096, DEFAULT_SETTINGS.launcherX),
-    launcherY: clamp(Number(input.launcherY), 0, 4096, DEFAULT_SETTINGS.launcherY)
+    launcherY: clamp(Number(input.launcherY), 0, 4096, DEFAULT_SETTINGS.launcherY),
+    launcherSize: clamp(Number(input.launcherSize), 36, 80, DEFAULT_SETTINGS.launcherSize),
+    launcherRadius: clamp(Number(input.launcherRadius), 0, 50, DEFAULT_SETTINGS.launcherRadius),
+    launcherOpacity: clamp(Number(input.launcherOpacity), 0.25, 1, DEFAULT_SETTINGS.launcherOpacity),
+    launcherIcon: VALID_ICONS.has(input.launcherIcon) ? input.launcherIcon : DEFAULT_SETTINGS.launcherIcon,
+    launcherIconUrl: typeof input.launcherIconUrl === "string" && input.launcherIconUrl.trim() ? input.launcherIconUrl.trim() : null,
+    launcherIconMime: typeof input.launcherIconMime === "string" && input.launcherIconMime.trim() ? input.launcherIconMime.trim() : null,
+    launcherDecorUrl: typeof input.launcherDecorUrl === "string" && input.launcherDecorUrl.trim() ? input.launcherDecorUrl.trim() : null,
+    launcherDecorMime: typeof input.launcherDecorMime === "string" && input.launcherDecorMime.trim() ? input.launcherDecorMime.trim() : null
   };
 }
 function normalizeState(raw, generateId) {
@@ -2923,9 +3155,9 @@ var SPELL_BOOK_STYLES = `
 
 .sb-launcher {
   position: relative;
-  width: 48px;
-  height: 48px;
-  border-radius: 999px;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
   border: 1px solid color-mix(in srgb, var(--sb-accent, #a78bfa) 48%, rgba(255, 255, 255, 0.2));
   background: color-mix(in srgb, var(--surface-primary, #13121c) 84%, transparent);
   backdrop-filter: blur(14px) saturate(1.3);
@@ -2935,10 +3167,19 @@ var SPELL_BOOK_STYLES = `
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  overflow: hidden;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
   padding: 0;
   user-select: none;
+}
+
+.sb-launcher.is-custom-icon {
+  background: transparent;
+}
+
+.sb-launcher.is-decorated {
+  overflow: visible;
 }
 
 .sb-launcher:hover {
@@ -2950,6 +3191,30 @@ var SPELL_BOOK_STYLES = `
 .sb-launcher.is-open {
   border-color: var(--accent, var(--primary, #a78bfa));
   background: color-mix(in srgb, var(--accent, #a78bfa) 28%, var(--surface-primary, #13121c));
+}
+
+.sb-launcher.is-custom-icon.is-open {
+  box-shadow: 0 0 0 2px var(--accent, var(--primary, #a78bfa)), 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.sb-launcher-media {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.sb-launcher-decor {
+  position: absolute;
+  inset-inline-start: var(--custom-avatar-avatar-decoration-border-position, calc((1 - var(--decoration-to-avatar-ratio, 1.2)) / 2 * 100%));
+  inset-block-start: var(--custom-avatar-avatar-decoration-border-position, calc((1 - var(--decoration-to-avatar-ratio, 1.2)) / 2 * 100%));
+  width: calc(var(--decoration-to-avatar-ratio, 1.2) * 100%);
+  height: calc(var(--decoration-to-avatar-ratio, 1.2) * 100%);
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 2;
 }
 
 .sb-launcher-badge {
@@ -2969,6 +3234,7 @@ var SPELL_BOOK_STYLES = `
   justify-content: center;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
   pointer-events: none;
+  z-index: 3;
 }
 
 @media (max-width: 560px) {

@@ -88,6 +88,14 @@ export interface SpellBookSettings {
   showFloatingLauncher: boolean;
   launcherX: number;
   launcherY: number;
+  launcherSize: number;
+  launcherRadius: number;
+  launcherOpacity: number;
+  launcherIcon: SpellIconId;
+  launcherIconUrl: string | null;
+  launcherIconMime: string | null;
+  launcherDecorUrl: string | null;
+  launcherDecorMime: string | null;
 }
 
 export interface SpellBookState {
@@ -112,6 +120,14 @@ export const DEFAULT_SETTINGS: SpellBookSettings = {
   showFloatingLauncher: true,
   launcherX: 24,
   launcherY: 140,
+  launcherSize: 48,
+  launcherRadius: 50,
+  launcherOpacity: 1.0,
+  launcherIcon: "wizard-hat",
+  launcherIconUrl: null,
+  launcherIconMime: null,
+  launcherDecorUrl: null,
+  launcherDecorMime: null,
 };
 
 export function createDefaultWindowState(index = 0): BookWindowState {

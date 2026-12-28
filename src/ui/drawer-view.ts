@@ -1,4 +1,4 @@
-import { renderIconSvg } from "../shared/icons.js";
+import { SPELL_ICON_IDS, SPELL_ICON_LABELS, renderIconSvg } from "../shared/icons.js";
 import {
   filterBooksByScope,
   getBookScopeDescription,
@@ -10,6 +10,7 @@ import {
 import {
   type BookScope,
   type PageAnimationStyle,
+  type SpellIconId,
   type TouchScrollPreference,
 } from "../shared/types.js";
 import { SpellBookView } from "./book-view.js";
@@ -19,6 +20,53 @@ export interface DrawerViewOptions {
   root: HTMLElement;
   store: SpellBookStore;
   canFloatWidgets: () => boolean;
+}
+
+function readMediaAsDataUrl(file: File): Promise<{ url: string; mime: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Failed to read file."));
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!dataUrl) {
+        reject(new Error("Empty file data."));
+        return;
+      }
+      // Preserve animated GIFs and videos directly without canvas rasterization
+      if (file.type === "image/gif" || file.type.startsWith("video/") || typeof Image === "undefined") {
+        resolve({ url: dataUrl, mime: file.type || "image/png" });
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 256;
+          let width = img.width;
+          let height = img.height;
+          if (width > maxDim || height > maxDim) {
+            const scale = Math.min(maxDim / width, maxDim / height);
+            width = Math.round(width * scale);
+            height = Math.round(height * scale);
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx2d = canvas.getContext("2d");
+          if (!ctx2d) {
+            resolve({ url: dataUrl, mime: file.type || "image/png" });
+            return;
+          }
+          ctx2d.drawImage(img, 0, 0, width, height);
+          resolve({ url: canvas.toDataURL("image/webp", 0.85), mime: "image/webp" });
+        } catch {
+          resolve({ url: dataUrl, mime: file.type || "image/png" });
+        }
+      };
+      img.onerror = () => resolve({ url: dataUrl, mime: file.type || "image/png" });
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 function escapeHtml(text: string): string {
@@ -251,11 +299,6 @@ export class SpellBookDrawerView {
         </label>
 
         <label class="sb-field-row" style="cursor:pointer;">
-          <span class="sb-label">Show floating Spell Book launcher button</span>
-          <input type="checkbox" data-global-setting="showFloatingLauncher"${s.showFloatingLauncher ? " checked" : ""} />
-        </label>
-
-        <label class="sb-field-row" style="cursor:pointer;">
           <span class="sb-label">Snap floating books to screen edges</span>
           <input type="checkbox" data-global-setting="snapToEdge"${s.snapToEdge ? " checked" : ""} />
         </label>
@@ -266,6 +309,75 @@ export class SpellBookDrawerView {
             <option value="guarded"${s.touchScrollMode === "guarded" ? " selected" : ""}>Guarded (Lumiverse default)</option>
             <option value="native"${s.touchScrollMode === "native" ? " selected" : ""}>Native (unrestricted inside widget)</option>
           </select>
+        </div>
+      </div>
+
+      <div class="sb-settings-section">
+        <div class="sb-field-row">
+          <strong style="font-size:13px;">Floating Launcher Widget</strong>
+          <div style="width:40px;height:40px;flex-shrink:0;opacity:${s.launcherOpacity};">
+            <div class="sb-launcher${s.launcherIconUrl ? " is-custom-icon" : ""}${s.launcherDecorUrl ? " is-decorated" : ""}" style="border-radius:${s.launcherRadius}%;pointer-events:none;">
+              ${
+                s.launcherIconUrl
+                  ? `<img class="sb-launcher-media" src="${escapeHtml(s.launcherIconUrl)}" alt="" />`
+                  : renderIconSvg(s.launcherIcon, 20)
+              }
+              ${
+                s.launcherDecorUrl
+                  ? `<img class="sb-launcher-decor" src="${escapeHtml(s.launcherDecorUrl)}" alt="" />`
+                  : ""
+              }
+            </div>
+          </div>
+        </div>
+
+        <label class="sb-field-row" style="cursor:pointer;">
+          <span class="sb-label">Show floating Spell Book launcher button</span>
+          <input type="checkbox" data-global-setting="showFloatingLauncher"${s.showFloatingLauncher ? " checked" : ""} />
+        </label>
+
+        <div class="sb-field-row">
+          <div class="sb-field" style="flex:1;">
+            <label class="sb-label">Size (${s.launcherSize}px)</label>
+            <input type="range" min="36" max="80" step="2" data-global-setting="launcherSize" value="${s.launcherSize}" />
+          </div>
+          <div class="sb-field" style="flex:1;">
+            <label class="sb-label">Roundness (${s.launcherRadius}%)</label>
+            <input type="range" min="0" max="50" step="2" data-global-setting="launcherRadius" value="${s.launcherRadius}" />
+          </div>
+        </div>
+
+        <div class="sb-field">
+          <label class="sb-label">Launcher Opacity (${Math.round(s.launcherOpacity * 100)}%)</label>
+          <input type="range" min="0.25" max="1" step="0.05" data-global-setting="launcherOpacity" value="${s.launcherOpacity}" />
+        </div>
+
+        <div class="sb-field">
+          <label class="sb-label">Built-in Icon</label>
+          <div class="sb-icon-grid">
+            ${SPELL_ICON_IDS.map(
+              (id) =>
+                `<button type="button" class="sb-btn sb-btn-icon${!s.launcherIconUrl && s.launcherIcon === id ? " is-active" : ""}" data-launcher-icon="${id}" title="${SPELL_ICON_LABELS[id]}">${renderIconSvg(id, 15)}</button>`,
+            ).join("")}
+          </div>
+        </div>
+
+        <div class="sb-field">
+          <label class="sb-label">Custom Widget Icon (Image, GIF, or Video)</label>
+          <div class="sb-field-row">
+            <input type="url" class="sb-input" data-global-setting="launcherIconUrl" placeholder="https://… or upload" value="${escapeHtml(s.launcherIconUrl ?? "")}" />
+            <label class="sb-btn" style="cursor:pointer;">Upload<input type="file" accept="image/*,video/webm,video/mp4" class="sb-launcher-icon-file" style="display:none;" /></label>
+            ${s.launcherIconUrl ? `<button type="button" class="sb-btn sb-btn-danger" data-drawer-action="clear-launcher-icon">Clear</button>` : ""}
+          </div>
+        </div>
+
+        <div class="sb-field">
+          <label class="sb-label">Icon Decoration Frame (Optional overlay)</label>
+          <div class="sb-field-row">
+            <input type="url" class="sb-input" data-global-setting="launcherDecorUrl" placeholder="https://… or upload" value="${escapeHtml(s.launcherDecorUrl ?? "")}" />
+            <label class="sb-btn" style="cursor:pointer;">Upload<input type="file" accept="image/*,video/webm,video/mp4" class="sb-launcher-decor-file" style="display:none;" /></label>
+            ${s.launcherDecorUrl ? `<button type="button" class="sb-btn sb-btn-danger" data-drawer-action="clear-launcher-decor">Clear</button>` : ""}
+          </div>
         </div>
       </div>
 
@@ -370,8 +482,50 @@ export class SpellBookDrawerView {
           store.resetToDefault();
           this.statusNotice = "Reset Spell Book to default starter tome.";
           this.render();
+        } else if (action === "clear-launcher-icon") {
+          store.updateSettings({ launcherIconUrl: null, launcherIconMime: null });
+          this.render();
+        } else if (action === "clear-launcher-decor") {
+          store.updateSettings({ launcherDecorUrl: null, launcherDecorMime: null });
+          this.render();
         }
       });
+    });
+
+    root.querySelectorAll<HTMLElement>("[data-launcher-icon]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const iconId = btn.dataset.launcherIcon as SpellIconId;
+        store.updateSettings({ launcherIcon: iconId, launcherIconUrl: null, launcherIconMime: null });
+        this.render();
+      });
+    });
+
+    const launcherIconFile = root.querySelector<HTMLInputElement>(".sb-launcher-icon-file");
+    launcherIconFile?.addEventListener("change", async () => {
+      const file = launcherIconFile.files?.[0];
+      if (!file) return;
+      try {
+        const media = await readMediaAsDataUrl(file);
+        store.updateSettings({ launcherIconUrl: media.url, launcherIconMime: media.mime });
+        this.render();
+      } catch {
+        this.statusNotice = "Could not load launcher icon file.";
+        this.render();
+      }
+    });
+
+    const launcherDecorFile = root.querySelector<HTMLInputElement>(".sb-launcher-decor-file");
+    launcherDecorFile?.addEventListener("change", async () => {
+      const file = launcherDecorFile.files?.[0];
+      if (!file) return;
+      try {
+        const media = await readMediaAsDataUrl(file);
+        store.updateSettings({ launcherDecorUrl: media.url, launcherDecorMime: media.mime });
+        this.render();
+      } catch {
+        this.statusNotice = "Could not load decoration file.";
+        this.render();
+      }
     });
 
     const importFile = root.querySelector<HTMLInputElement>(".sb-import-file");
@@ -424,6 +578,15 @@ export class SpellBookDrawerView {
         }
         if (key === "showFloatingLauncher" && el instanceof HTMLInputElement) {
           store.updateSettings({ showFloatingLauncher: el.checked });
+        }
+        if (key === "launcherSize") store.updateSettings({ launcherSize: Number(el.value) });
+        if (key === "launcherRadius") store.updateSettings({ launcherRadius: Number(el.value) });
+        if (key === "launcherOpacity") store.updateSettings({ launcherOpacity: Number(el.value) });
+        if (key === "launcherIconUrl") {
+          store.updateSettings({ launcherIconUrl: el.value.trim() || null, launcherIconMime: null });
+        }
+        if (key === "launcherDecorUrl") {
+          store.updateSettings({ launcherDecorUrl: el.value.trim() || null, launcherDecorMime: null });
         }
         if (key === "snapToEdge" && el instanceof HTMLInputElement) {
           store.updateSettings({ snapToEdge: el.checked });

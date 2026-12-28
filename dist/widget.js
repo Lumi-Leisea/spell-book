@@ -912,7 +912,15 @@ var DEFAULT_SETTINGS = {
   touchScrollMode: "guarded",
   showFloatingLauncher: true,
   launcherX: 24,
-  launcherY: 140
+  launcherY: 140,
+  launcherSize: 48,
+  launcherRadius: 50,
+  launcherOpacity: 1,
+  launcherIcon: "wizard-hat",
+  launcherIconUrl: null,
+  launcherIconMime: null,
+  launcherDecorUrl: null,
+  launcherDecorMime: null
 };
 function createDefaultWindowState(index = 0) {
   const offset = index % 4 * 32;
@@ -951,7 +959,15 @@ function normalizeSettings(raw) {
     touchScrollMode: VALID_TOUCH_MODES.has(input.touchScrollMode) ? input.touchScrollMode : DEFAULT_SETTINGS.touchScrollMode,
     showFloatingLauncher: typeof input.showFloatingLauncher === "boolean" ? input.showFloatingLauncher : DEFAULT_SETTINGS.showFloatingLauncher,
     launcherX: clamp(Number(input.launcherX), 0, 4096, DEFAULT_SETTINGS.launcherX),
-    launcherY: clamp(Number(input.launcherY), 0, 4096, DEFAULT_SETTINGS.launcherY)
+    launcherY: clamp(Number(input.launcherY), 0, 4096, DEFAULT_SETTINGS.launcherY),
+    launcherSize: clamp(Number(input.launcherSize), 36, 80, DEFAULT_SETTINGS.launcherSize),
+    launcherRadius: clamp(Number(input.launcherRadius), 0, 50, DEFAULT_SETTINGS.launcherRadius),
+    launcherOpacity: clamp(Number(input.launcherOpacity), 0.25, 1, DEFAULT_SETTINGS.launcherOpacity),
+    launcherIcon: VALID_ICONS.has(input.launcherIcon) ? input.launcherIcon : DEFAULT_SETTINGS.launcherIcon,
+    launcherIconUrl: typeof input.launcherIconUrl === "string" && input.launcherIconUrl.trim() ? input.launcherIconUrl.trim() : null,
+    launcherIconMime: typeof input.launcherIconMime === "string" && input.launcherIconMime.trim() ? input.launcherIconMime.trim() : null,
+    launcherDecorUrl: typeof input.launcherDecorUrl === "string" && input.launcherDecorUrl.trim() ? input.launcherDecorUrl.trim() : null,
+    launcherDecorMime: typeof input.launcherDecorMime === "string" && input.launcherDecorMime.trim() ? input.launcherDecorMime.trim() : null
   };
 }
 function normalizeState(raw, generateId) {
@@ -2348,9 +2364,9 @@ var SPELL_BOOK_STYLES = `
 
 .sb-launcher {
   position: relative;
-  width: 48px;
-  height: 48px;
-  border-radius: 999px;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
   border: 1px solid color-mix(in srgb, var(--sb-accent, #a78bfa) 48%, rgba(255, 255, 255, 0.2));
   background: color-mix(in srgb, var(--surface-primary, #13121c) 84%, transparent);
   backdrop-filter: blur(14px) saturate(1.3);
@@ -2360,10 +2376,19 @@ var SPELL_BOOK_STYLES = `
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  overflow: hidden;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
   padding: 0;
   user-select: none;
+}
+
+.sb-launcher.is-custom-icon {
+  background: transparent;
+}
+
+.sb-launcher.is-decorated {
+  overflow: visible;
 }
 
 .sb-launcher:hover {
@@ -2375,6 +2400,30 @@ var SPELL_BOOK_STYLES = `
 .sb-launcher.is-open {
   border-color: var(--accent, var(--primary, #a78bfa));
   background: color-mix(in srgb, var(--accent, #a78bfa) 28%, var(--surface-primary, #13121c));
+}
+
+.sb-launcher.is-custom-icon.is-open {
+  box-shadow: 0 0 0 2px var(--accent, var(--primary, #a78bfa)), 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.sb-launcher-media {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.sb-launcher-decor {
+  position: absolute;
+  inset-inline-start: var(--custom-avatar-avatar-decoration-border-position, calc((1 - var(--decoration-to-avatar-ratio, 1.2)) / 2 * 100%));
+  inset-block-start: var(--custom-avatar-avatar-decoration-border-position, calc((1 - var(--decoration-to-avatar-ratio, 1.2)) / 2 * 100%));
+  width: calc(var(--decoration-to-avatar-ratio, 1.2) * 100%);
+  height: calc(var(--decoration-to-avatar-ratio, 1.2) * 100%);
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 2;
 }
 
 .sb-launcher-badge {
@@ -2394,6 +2443,7 @@ var SPELL_BOOK_STYLES = `
   justify-content: center;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
   pointer-events: none;
+  z-index: 3;
 }
 
 @media (max-width: 560px) {

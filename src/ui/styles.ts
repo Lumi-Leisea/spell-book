@@ -787,9 +787,9 @@ export const SPELL_BOOK_STYLES = /* css */ `
 
 .sb-launcher {
   position: relative;
-  width: 48px;
-  height: 48px;
-  border-radius: 999px;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
   border: 1px solid color-mix(in srgb, var(--sb-accent, #a78bfa) 48%, rgba(255, 255, 255, 0.2));
   background: color-mix(in srgb, var(--surface-primary, #13121c) 84%, transparent);
   backdrop-filter: blur(14px) saturate(1.3);
@@ -799,10 +799,19 @@ export const SPELL_BOOK_STYLES = /* css */ `
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  overflow: hidden;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
   padding: 0;
   user-select: none;
+}
+
+.sb-launcher.is-custom-icon {
+  background: transparent;
+}
+
+.sb-launcher.is-decorated {
+  overflow: visible;
 }
 
 .sb-launcher:hover {
@@ -814,6 +823,30 @@ export const SPELL_BOOK_STYLES = /* css */ `
 .sb-launcher.is-open {
   border-color: var(--accent, var(--primary, #a78bfa));
   background: color-mix(in srgb, var(--accent, #a78bfa) 28%, var(--surface-primary, #13121c));
+}
+
+.sb-launcher.is-custom-icon.is-open {
+  box-shadow: 0 0 0 2px var(--accent, var(--primary, #a78bfa)), 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.sb-launcher-media {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.sb-launcher-decor {
+  position: absolute;
+  inset-inline-start: var(--custom-avatar-avatar-decoration-border-position, calc((1 - var(--decoration-to-avatar-ratio, 1.2)) / 2 * 100%));
+  inset-block-start: var(--custom-avatar-avatar-decoration-border-position, calc((1 - var(--decoration-to-avatar-ratio, 1.2)) / 2 * 100%));
+  width: calc(var(--decoration-to-avatar-ratio, 1.2) * 100%);
+  height: calc(var(--decoration-to-avatar-ratio, 1.2) * 100%);
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 2;
 }
 
 .sb-launcher-badge {
@@ -833,6 +866,7 @@ export const SPELL_BOOK_STYLES = /* css */ `
   justify-content: center;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
   pointer-events: none;
+  z-index: 3;
 }
 
 @media (max-width: 560px) {

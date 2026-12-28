@@ -12,7 +12,15 @@ var DEFAULT_SETTINGS = {
   touchScrollMode: "guarded",
   showFloatingLauncher: true,
   launcherX: 24,
-  launcherY: 140
+  launcherY: 140,
+  launcherSize: 48,
+  launcherRadius: 50,
+  launcherOpacity: 1,
+  launcherIcon: "wizard-hat",
+  launcherIconUrl: null,
+  launcherIconMime: null,
+  launcherDecorUrl: null,
+  launcherDecorMime: null
 };
 function createDefaultWindowState(index = 0) {
   const offset = index % 4 * 32;
@@ -75,7 +83,15 @@ function normalizeSettings(raw) {
     touchScrollMode: VALID_TOUCH_MODES.has(input.touchScrollMode) ? input.touchScrollMode : DEFAULT_SETTINGS.touchScrollMode,
     showFloatingLauncher: typeof input.showFloatingLauncher === "boolean" ? input.showFloatingLauncher : DEFAULT_SETTINGS.showFloatingLauncher,
     launcherX: clamp(Number(input.launcherX), 0, 4096, DEFAULT_SETTINGS.launcherX),
-    launcherY: clamp(Number(input.launcherY), 0, 4096, DEFAULT_SETTINGS.launcherY)
+    launcherY: clamp(Number(input.launcherY), 0, 4096, DEFAULT_SETTINGS.launcherY),
+    launcherSize: clamp(Number(input.launcherSize), 36, 80, DEFAULT_SETTINGS.launcherSize),
+    launcherRadius: clamp(Number(input.launcherRadius), 0, 50, DEFAULT_SETTINGS.launcherRadius),
+    launcherOpacity: clamp(Number(input.launcherOpacity), 0.25, 1, DEFAULT_SETTINGS.launcherOpacity),
+    launcherIcon: VALID_ICONS.has(input.launcherIcon) ? input.launcherIcon : DEFAULT_SETTINGS.launcherIcon,
+    launcherIconUrl: typeof input.launcherIconUrl === "string" && input.launcherIconUrl.trim() ? input.launcherIconUrl.trim() : null,
+    launcherIconMime: typeof input.launcherIconMime === "string" && input.launcherIconMime.trim() ? input.launcherIconMime.trim() : null,
+    launcherDecorUrl: typeof input.launcherDecorUrl === "string" && input.launcherDecorUrl.trim() ? input.launcherDecorUrl.trim() : null,
+    launcherDecorMime: typeof input.launcherDecorMime === "string" && input.launcherDecorMime.trim() ? input.launcherDecorMime.trim() : null
   };
 }
 function normalizeState(raw, generateId) {
