@@ -45,9 +45,13 @@ export function setupWidget(
 
   const resolveAndBind = () => {
     if (!store.isLoaded()) return;
-    const visible = store.getVisibleFloatingBooks();
     const state = store.getState();
-    const chosen = visible[target.index] ?? state.books[0] ?? null;
+    const visible = store.getVisibleFloatingBooks();
+    // When the floating launcher orb is enabled, it occupies widget index 0
+    const bookIndex = state.settings.showFloatingLauncher
+      ? Math.max(0, target.index - 1)
+      : target.index;
+    const chosen = visible[bookIndex] ?? visible[0] ?? state.books[0] ?? null;
 
     if (!chosen) {
       targetHandle.root.innerHTML = `<div class="sb-root sb-mode-popout"><div class="sb-empty">No Spell Book available.</div></div>`;

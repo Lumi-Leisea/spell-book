@@ -8,7 +8,6 @@ import {
   type ScopeFilter,
 } from "../shared/scope.js";
 import {
-  MAX_FLOATING_BOOKS,
   type BookScope,
   type PageAnimationStyle,
   type TouchScrollPreference,
@@ -95,7 +94,7 @@ export class SpellBookDrawerView {
             ${renderIconSvg("wizard-hat", 18)}
             <span>Spell Book</span>
           </div>
-          <span class="sb-hint">${visibleFloating.length}/${MAX_FLOATING_BOOKS} floating</span>
+          <span class="sb-hint">${visibleFloating.length}/${store.getMaxFloatingBooks()} floating</span>
         </div>
 
         <div class="sb-context-bar">
@@ -249,6 +248,11 @@ export class SpellBookDrawerView {
         <label class="sb-field-row" style="cursor:pointer;">
           <span class="sb-label">Double-click page to edit</span>
           <input type="checkbox" data-global-setting="doubleClickToEdit"${s.doubleClickToEdit ? " checked" : ""} />
+        </label>
+
+        <label class="sb-field-row" style="cursor:pointer;">
+          <span class="sb-label">Show floating Spell Book launcher button</span>
+          <input type="checkbox" data-global-setting="showFloatingLauncher"${s.showFloatingLauncher ? " checked" : ""} />
         </label>
 
         <label class="sb-field-row" style="cursor:pointer;">
@@ -417,6 +421,9 @@ export class SpellBookDrawerView {
         if (key === "paginateCharLimit") store.updateSettings({ paginateCharLimit: Number(el.value) });
         if (key === "doubleClickToEdit" && el instanceof HTMLInputElement) {
           store.updateSettings({ doubleClickToEdit: el.checked });
+        }
+        if (key === "showFloatingLauncher" && el instanceof HTMLInputElement) {
+          store.updateSettings({ showFloatingLauncher: el.checked });
         }
         if (key === "snapToEdge" && el instanceof HTMLInputElement) {
           store.updateSettings({ snapToEdge: el.checked });

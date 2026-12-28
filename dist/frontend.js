@@ -94,34 +94,6 @@ function getVisibleFloatingBooks(books, active, maxFloating) {
   return books.filter((book) => book.windowState.isOpen && isBookInScope(book, active)).slice(0, maxFloating);
 }
 
-// src/shared/types.ts
-var MAX_FLOATING_BOOKS = 4;
-var DEFAULT_SETTINGS = {
-  glassOpacity: 0.78,
-  fontScale: 1,
-  pageAnimation: "flip",
-  pageAnimationSpeedMs: 220,
-  autoPaginate: true,
-  paginateCharLimit: 2800,
-  doubleClickToEdit: true,
-  snapToEdge: true,
-  touchScrollMode: "guarded"
-};
-function createDefaultWindowState(index = 0) {
-  const offset = index % 4 * 32;
-  return {
-    isOpen: false,
-    x: 96 + offset,
-    y: 88 + offset,
-    width: 680,
-    height: 540,
-    locked: false,
-    activeEntryId: null,
-    activePageIndex: 0,
-    sidebarCollapsed: false
-  };
-}
-
 // src/shared/markdown.ts
 function escapeHtml(text) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -943,7 +915,7 @@ class SpellBookDrawerView {
             ${renderIconSvg("wizard-hat", 18)}
             <span>Spell Book</span>
           </div>
-          <span class="sb-hint">${visibleFloating.length}/${MAX_FLOATING_BOOKS} floating</span>
+          <span class="sb-hint">${visibleFloating.length}/${store.getMaxFloatingBooks()} floating</span>
         </div>
 
         <div class="sb-context-bar">
@@ -1067,6 +1039,11 @@ class SpellBookDrawerView {
         <label class="sb-field-row" style="cursor:pointer;">
           <span class="sb-label">Double-click page to edit</span>
           <input type="checkbox" data-global-setting="doubleClickToEdit"${s.doubleClickToEdit ? " checked" : ""} />
+        </label>
+
+        <label class="sb-field-row" style="cursor:pointer;">
+          <span class="sb-label">Show floating Spell Book launcher button</span>
+          <input type="checkbox" data-global-setting="showFloatingLauncher"${s.showFloatingLauncher ? " checked" : ""} />
         </label>
 
         <label class="sb-field-row" style="cursor:pointer;">
@@ -1232,6 +1209,9 @@ class SpellBookDrawerView {
         if (key === "doubleClickToEdit" && el instanceof HTMLInputElement) {
           store.updateSettings({ doubleClickToEdit: el.checked });
         }
+        if (key === "showFloatingLauncher" && el instanceof HTMLInputElement) {
+          store.updateSettings({ showFloatingLauncher: el.checked });
+        }
         if (key === "snapToEdge" && el instanceof HTMLInputElement) {
           store.updateSettings({ snapToEdge: el.checked });
         }
@@ -1248,6 +1228,7 @@ class FloatWidgetManager {
   ctx;
   store;
   active = new Map;
+  launcher = null;
   unsubStore = null;
   floatPermissionAvailable = true;
   destroyed = false;
@@ -1264,9 +1245,21 @@ class FloatWidgetManager {
   sync() {
     if (this.destroyed || !this.floatPermissionAvailable)
       return;
+    const settings = this.store.getState().settings;
     const desiredBooks = this.store.getVisibleFloatingBooks();
     const desiredIds = new Set(desiredBooks.map((b) => b.id));
-    const settings = this.store.getState().settings;
+    if (settings.showFloatingLauncher) {
+      if (!this.launcher) {
+        this.mountLauncher();
+      }
+      if (this.launcher) {
+        this.renderLauncher(desiredBooks.length);
+      }
+    } else if (this.launcher) {
+      this.destroyLauncher();
+    }
+    if (!this.floatPermissionAvailable)
+      return;
     for (const [bookId, managed] of this.active.entries()) {
       if (!desiredIds.has(bookId)) {
         this.destroyManaged(bookId, managed);
@@ -1282,6 +1275,71 @@ class FloatWidgetManager {
       }
       this.mountBook(book);
     }
+  }
+  mountLauncher() {
+    const settings = this.store.getState().settings;
+    let handle;
+    try {
+      handle = this.ctx.ui.createFloatWidget({
+        width: 48,
+        height: 48,
+        initialPosition: { x: settings.launcherX, y: settings.launcherY },
+        snapToEdge: settings.snapToEdge,
+        tooltip: "Open Spell Book",
+        chromeless: true
+      });
+    } catch {
+      this.floatPermissionAvailable = false;
+      return;
+    }
+    handle.root.style.width = "48px";
+    handle.root.style.height = "48px";
+    const unsubDragEnd = handle.onDragEnd((pos) => {
+      if (this.destroyed)
+        return;
+      this.store.updateSettings({
+        launcherX: Math.round(pos.x),
+        launcherY: Math.round(pos.y)
+      });
+    });
+    this.launcher = { handle, unsubDragEnd };
+  }
+  renderLauncher(openCount) {
+    if (!this.launcher)
+      return;
+    const root = this.launcher.handle.root;
+    const title = openCount > 0 ? `Spell Book (${openCount} open — click to hide)` : "Open Spell Book";
+    root.innerHTML = `
+      <button type="button" class="sb-launcher${openCount > 0 ? " is-open" : ""}" title="${title}" aria-label="${title}">
+        ${renderIconSvg("wizard-hat", 22)}
+        ${openCount > 0 ? `<span class="sb-launcher-badge">${openCount}</span>` : ""}
+      </button>
+    `;
+    const btn = root.querySelector(".sb-launcher");
+    if (!btn)
+      return;
+    let downX = 0;
+    let downY = 0;
+    btn.addEventListener("pointerdown", (ev) => {
+      downX = ev.clientX;
+      downY = ev.clientY;
+    });
+    btn.addEventListener("click", (ev) => {
+      const moved = Math.hypot(ev.clientX - downX, ev.clientY - downY);
+      if (moved > 6)
+        return;
+      ev.stopPropagation();
+      this.store.toggleQuickOpen();
+    });
+  }
+  destroyLauncher() {
+    if (!this.launcher)
+      return;
+    this.launcher.unsubDragEnd();
+    try {
+      this.launcher.handle.destroy();
+    } catch {}
+    this.launcher = null;
   }
   mountBook(book) {
     const settings = this.store.getState().settings;
@@ -1348,6 +1406,7 @@ class FloatWidgetManager {
     this.destroyed = true;
     this.unsubStore?.();
     this.unsubStore = null;
+    this.destroyLauncher();
     for (const [bookId, managed] of Array.from(this.active.entries())) {
       this.destroyManaged(bookId, managed);
     }
@@ -1414,6 +1473,37 @@ function autoPaginateEntry(entry, limit, generateId) {
   return changed;
 }
 
+// src/shared/types.ts
+var MAX_FLOATING_BOOKS = 4;
+var DEFAULT_SETTINGS = {
+  glassOpacity: 0.78,
+  fontScale: 1,
+  pageAnimation: "flip",
+  pageAnimationSpeedMs: 220,
+  autoPaginate: true,
+  paginateCharLimit: 2800,
+  doubleClickToEdit: true,
+  snapToEdge: true,
+  touchScrollMode: "guarded",
+  showFloatingLauncher: true,
+  launcherX: 24,
+  launcherY: 140
+};
+function createDefaultWindowState(index = 0) {
+  const offset = index % 4 * 32;
+  return {
+    isOpen: false,
+    x: 96 + offset,
+    y: 88 + offset,
+    width: 680,
+    height: 540,
+    locked: false,
+    activeEntryId: null,
+    activePageIndex: 0,
+    sidebarCollapsed: false
+  };
+}
+
 // src/shared/state.ts
 var VALID_SCOPES = new Set(["global", "character", "chat"]);
 var VALID_ANIMATIONS = new Set(["flip", "fade", "slide", "none"]);
@@ -1433,7 +1523,10 @@ function normalizeSettings(raw) {
     paginateCharLimit: clamp(Number(input.paginateCharLimit), 600, 12000, DEFAULT_SETTINGS.paginateCharLimit),
     doubleClickToEdit: typeof input.doubleClickToEdit === "boolean" ? input.doubleClickToEdit : DEFAULT_SETTINGS.doubleClickToEdit,
     snapToEdge: typeof input.snapToEdge === "boolean" ? input.snapToEdge : DEFAULT_SETTINGS.snapToEdge,
-    touchScrollMode: VALID_TOUCH_MODES.has(input.touchScrollMode) ? input.touchScrollMode : DEFAULT_SETTINGS.touchScrollMode
+    touchScrollMode: VALID_TOUCH_MODES.has(input.touchScrollMode) ? input.touchScrollMode : DEFAULT_SETTINGS.touchScrollMode,
+    showFloatingLauncher: typeof input.showFloatingLauncher === "boolean" ? input.showFloatingLauncher : DEFAULT_SETTINGS.showFloatingLauncher,
+    launcherX: clamp(Number(input.launcherX), 0, 4096, DEFAULT_SETTINGS.launcherX),
+    launcherY: clamp(Number(input.launcherY), 0, 4096, DEFAULT_SETTINGS.launcherY)
   };
 }
 function normalizeState(raw, generateId) {
@@ -1666,8 +1759,32 @@ class SpellBookStore {
       return;
     return this.state.books.find((b) => b.id === bookId);
   }
+  getMaxFloatingBooks() {
+    return this.state.settings.showFloatingLauncher ? MAX_FLOATING_BOOKS - 1 : MAX_FLOATING_BOOKS;
+  }
   getVisibleFloatingBooks() {
-    return getVisibleFloatingBooks(this.state.books, this.activeContext, MAX_FLOATING_BOOKS);
+    return getVisibleFloatingBooks(this.state.books, this.activeContext, this.getMaxFloatingBooks());
+  }
+  toggleQuickOpen() {
+    const openVisible = this.getVisibleFloatingBooks();
+    if (openVisible.length > 0) {
+      for (const b of openVisible) {
+        b.windowState.isOpen = false;
+      }
+      this.emit();
+      this.scheduleSave(true);
+      return { opened: false, bookId: null };
+    }
+    const inScopeBooks = this.state.books.filter((b) => isBookInScope(b, this.activeContext));
+    const preferred = inScopeBooks.find((b) => b.id === this.state.lastActiveBookId) ?? inScopeBooks[0] ?? null;
+    if (!preferred) {
+      return { opened: false, bookId: null };
+    }
+    preferred.windowState.isOpen = true;
+    this.state.lastActiveBookId = preferred.id;
+    this.emit();
+    this.scheduleSave(true);
+    return { opened: true, bookId: preferred.id };
   }
   createBook(options) {
     const now = new Date().toISOString();
@@ -1684,7 +1801,7 @@ class SpellBookStore {
     win.activeEntryId = entryId;
     if (options.openImmediately) {
       const openInScope = this.getVisibleFloatingBooks().length;
-      win.isOpen = openInScope < MAX_FLOATING_BOOKS;
+      win.isOpen = openInScope < this.getMaxFloatingBooks();
     }
     const book = {
       id: bookId,
@@ -1807,10 +1924,11 @@ Start writing your notes here...` }],
         };
       }
       const currentlyOpen = this.getVisibleFloatingBooks();
-      if (!book.windowState.isOpen && currentlyOpen.length >= MAX_FLOATING_BOOKS) {
+      const maxFloating = this.getMaxFloatingBooks();
+      if (!book.windowState.isOpen && currentlyOpen.length >= maxFloating) {
         return {
           ok: false,
-          reason: `Lumiverse allows up to ${MAX_FLOATING_BOOKS} open floating windows per extension. Close one first.`
+          reason: `Up to ${maxFloating} floating books can be open at once${this.state.settings.showFloatingLauncher ? " while the floating launcher is enabled" : ""}. Close one first.`
         };
       }
       book.windowState.isOpen = true;
@@ -2799,6 +2917,58 @@ var SPELL_BOOK_STYLES = `
   font-size: 11px;
   color: var(--sb-text-muted);
   line-height: 1.4;
+}
+
+/* ---------- Floating Launcher Orb Widget ---------- */
+
+.sb-launcher {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--sb-accent, #a78bfa) 48%, rgba(255, 255, 255, 0.2));
+  background: color-mix(in srgb, var(--surface-primary, #13121c) 84%, transparent);
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  color: var(--text-primary, #f3f1fb);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  padding: 0;
+  user-select: none;
+}
+
+.sb-launcher:hover {
+  transform: scale(1.06);
+  border-color: var(--accent, var(--primary, #a78bfa));
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5), 0 0 14px color-mix(in srgb, var(--accent, #a78bfa) 38%, transparent);
+}
+
+.sb-launcher.is-open {
+  border-color: var(--accent, var(--primary, #a78bfa));
+  background: color-mix(in srgb, var(--accent, #a78bfa) 28%, var(--surface-primary, #13121c));
+}
+
+.sb-launcher-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent, var(--primary, #a78bfa));
+  color: #0e0b16;
+  font-size: 10.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
 }
 
 @media (max-width: 560px) {

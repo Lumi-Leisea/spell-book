@@ -85,6 +85,9 @@ export interface SpellBookSettings {
   doubleClickToEdit: boolean;
   snapToEdge: boolean;
   touchScrollMode: TouchScrollPreference;
+  showFloatingLauncher: boolean;
+  launcherX: number;
+  launcherY: number;
 }
 
 export interface SpellBookState {
@@ -106,6 +109,9 @@ export const DEFAULT_SETTINGS: SpellBookSettings = {
   doubleClickToEdit: true,
   snapToEdge: true,
   touchScrollMode: "guarded",
+  showFloatingLauncher: true,
+  launcherX: 24,
+  launcherY: 140,
 };
 
 export function createDefaultWindowState(index = 0): BookWindowState {

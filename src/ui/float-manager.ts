@@ -1,4 +1,5 @@
 import type { SpindleFloatWidgetHandle, SpindleFrontendContext } from "lumiverse-spindle-types";
+import { renderIconSvg } from "../shared/icons.js";
 import type { SpellBook } from "../shared/types.js";
 import { SpellBookView } from "./book-view.js";
 import type { SpellBookStore } from "./store.js";
@@ -10,8 +11,14 @@ interface ManagedFloat {
   unsubDragEnd: () => void;
 }
 
+interface ManagedLauncher {
+  handle: SpindleFloatWidgetHandle;
+  unsubDragEnd: () => void;
+}
+
 export class FloatWidgetManager {
   private readonly active = new Map<string, ManagedFloat>();
+  private launcher: ManagedLauncher | null = null;
   private unsubStore: (() => void) | null = null;
   private floatPermissionAvailable = true;
   private destroyed = false;
@@ -32,18 +39,32 @@ export class FloatWidgetManager {
   sync(): void {
     if (this.destroyed || !this.floatPermissionAvailable) return;
 
+    const settings = this.store.getState().settings;
     const desiredBooks = this.store.getVisibleFloatingBooks();
     const desiredIds = new Set(desiredBooks.map((b) => b.id));
-    const settings = this.store.getState().settings;
 
-    // 1. Destroy widgets for books that were closed or are now out of scope
+    // 1. Maintain the floating launcher orb at registration index 0 when enabled
+    if (settings.showFloatingLauncher) {
+      if (!this.launcher) {
+        this.mountLauncher();
+      }
+      if (this.launcher) {
+        this.renderLauncher(desiredBooks.length);
+      }
+    } else if (this.launcher) {
+      this.destroyLauncher();
+    }
+
+    if (!this.floatPermissionAvailable) return;
+
+    // 2. Destroy widgets for books that were closed or are now out of scope
     for (const [bookId, managed] of this.active.entries()) {
       if (!desiredIds.has(bookId)) {
         this.destroyManaged(bookId, managed);
       }
     }
 
-    // 2. Mount or update widgets for in-scope open books in deterministic order
+    // 3. Mount or update widgets for in-scope open books in deterministic order
     for (const book of desiredBooks) {
       const existing = this.active.get(book.id);
       if (existing) {
@@ -55,6 +76,81 @@ export class FloatWidgetManager {
 
       this.mountBook(book);
     }
+  }
+
+  private mountLauncher(): void {
+    const settings = this.store.getState().settings;
+    let handle: SpindleFloatWidgetHandle;
+
+    try {
+      handle = this.ctx.ui.createFloatWidget({
+        width: 48,
+        height: 48,
+        initialPosition: { x: settings.launcherX, y: settings.launcherY },
+        snapToEdge: settings.snapToEdge,
+        tooltip: "Open Spell Book",
+        chromeless: true,
+      });
+    } catch {
+      this.floatPermissionAvailable = false;
+      return;
+    }
+
+    handle.root.style.width = "48px";
+    handle.root.style.height = "48px";
+
+    const unsubDragEnd = handle.onDragEnd((pos) => {
+      if (this.destroyed) return;
+      this.store.updateSettings({
+        launcherX: Math.round(pos.x),
+        launcherY: Math.round(pos.y),
+      });
+    });
+
+    this.launcher = { handle, unsubDragEnd };
+  }
+
+  private renderLauncher(openCount: number): void {
+    if (!this.launcher) return;
+    const root = this.launcher.handle.root;
+    const title =
+      openCount > 0
+        ? `Spell Book (${openCount} open — click to hide)`
+        : "Open Spell Book";
+
+    root.innerHTML = `
+      <button type="button" class="sb-launcher${openCount > 0 ? " is-open" : ""}" title="${title}" aria-label="${title}">
+        ${renderIconSvg("wizard-hat", 22)}
+        ${openCount > 0 ? `<span class="sb-launcher-badge">${openCount}</span>` : ""}
+      </button>
+    `;
+
+    const btn = root.querySelector<HTMLButtonElement>(".sb-launcher");
+    if (!btn) return;
+
+    let downX = 0;
+    let downY = 0;
+    btn.addEventListener("pointerdown", (ev) => {
+      downX = ev.clientX;
+      downY = ev.clientY;
+    });
+    btn.addEventListener("click", (ev) => {
+      const moved = Math.hypot(ev.clientX - downX, ev.clientY - downY);
+      if (moved > 6) return;
+      ev.stopPropagation();
+      this.store.toggleQuickOpen();
+    });
+  }
+
+  private destroyLauncher(): void {
+    if (!this.launcher) return;
+    this.launcher.unsubDragEnd();
+    try {
+      this.launcher.handle.destroy();
+    } catch {
+      // Already cleaned up by host
+    }
+    this.launcher = null;
   }
 
   private mountBook(book: SpellBook): void {
@@ -133,6 +229,7 @@ export class FloatWidgetManager {
     this.destroyed = true;
     this.unsubStore?.();
     this.unsubStore = null;
+    this.destroyLauncher();
     for (const [bookId, managed] of Array.from(this.active.entries())) {
       this.destroyManaged(bookId, managed);
     }

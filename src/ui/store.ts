@@ -201,8 +201,40 @@ export class SpellBookStore {
     return this.state.books.find((b) => b.id === bookId);
   }
 
+  getMaxFloatingBooks(): number {
+    return this.state.settings.showFloatingLauncher ? MAX_FLOATING_BOOKS - 1 : MAX_FLOATING_BOOKS;
+  }
+
   getVisibleFloatingBooks(): SpellBook[] {
-    return getVisibleFloatingBooks(this.state.books, this.activeContext, MAX_FLOATING_BOOKS);
+    return getVisibleFloatingBooks(
+      this.state.books,
+      this.activeContext,
+      this.getMaxFloatingBooks(),
+    );
+  }
+
+  toggleQuickOpen(): { opened: boolean; bookId: string | null } {
+    const openVisible = this.getVisibleFloatingBooks();
+    if (openVisible.length > 0) {
+      for (const b of openVisible) {
+        b.windowState.isOpen = false;
+      }
+      this.emit();
+      this.scheduleSave(true);
+      return { opened: false, bookId: null };
+    }
+
+    const inScopeBooks = this.state.books.filter((b) => isBookInScope(b, this.activeContext));
+    const preferred =
+      inScopeBooks.find((b) => b.id === this.state.lastActiveBookId) ?? inScopeBooks[0] ?? null;
+    if (!preferred) {
+      return { opened: false, bookId: null };
+    }
+    preferred.windowState.isOpen = true;
+    this.state.lastActiveBookId = preferred.id;
+    this.emit();
+    this.scheduleSave(true);
+    return { opened: true, bookId: preferred.id };
   }
 
   // ---------- Mutations ----------
@@ -230,7 +262,7 @@ export class SpellBookStore {
     win.activeEntryId = entryId;
     if (options.openImmediately) {
       const openInScope = this.getVisibleFloatingBooks().length;
-      win.isOpen = openInScope < MAX_FLOATING_BOOKS;
+      win.isOpen = openInScope < this.getMaxFloatingBooks();
     }
 
     const book: SpellBook = {
@@ -351,10 +383,11 @@ export class SpellBookStore {
         };
       }
       const currentlyOpen = this.getVisibleFloatingBooks();
-      if (!book.windowState.isOpen && currentlyOpen.length >= MAX_FLOATING_BOOKS) {
+      const maxFloating = this.getMaxFloatingBooks();
+      if (!book.windowState.isOpen && currentlyOpen.length >= maxFloating) {
         return {
           ok: false,
-          reason: `Lumiverse allows up to ${MAX_FLOATING_BOOKS} open floating windows per extension. Close one first.`,
+          reason: `Up to ${maxFloating} floating books can be open at once${this.state.settings.showFloatingLauncher ? " while the floating launcher is enabled" : ""}. Close one first.`,
         };
       }
       book.windowState.isOpen = true;

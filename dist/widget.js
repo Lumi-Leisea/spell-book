@@ -909,7 +909,10 @@ var DEFAULT_SETTINGS = {
   paginateCharLimit: 2800,
   doubleClickToEdit: true,
   snapToEdge: true,
-  touchScrollMode: "guarded"
+  touchScrollMode: "guarded",
+  showFloatingLauncher: true,
+  launcherX: 24,
+  launcherY: 140
 };
 function createDefaultWindowState(index = 0) {
   const offset = index % 4 * 32;
@@ -945,7 +948,10 @@ function normalizeSettings(raw) {
     paginateCharLimit: clamp(Number(input.paginateCharLimit), 600, 12000, DEFAULT_SETTINGS.paginateCharLimit),
     doubleClickToEdit: typeof input.doubleClickToEdit === "boolean" ? input.doubleClickToEdit : DEFAULT_SETTINGS.doubleClickToEdit,
     snapToEdge: typeof input.snapToEdge === "boolean" ? input.snapToEdge : DEFAULT_SETTINGS.snapToEdge,
-    touchScrollMode: VALID_TOUCH_MODES.has(input.touchScrollMode) ? input.touchScrollMode : DEFAULT_SETTINGS.touchScrollMode
+    touchScrollMode: VALID_TOUCH_MODES.has(input.touchScrollMode) ? input.touchScrollMode : DEFAULT_SETTINGS.touchScrollMode,
+    showFloatingLauncher: typeof input.showFloatingLauncher === "boolean" ? input.showFloatingLauncher : DEFAULT_SETTINGS.showFloatingLauncher,
+    launcherX: clamp(Number(input.launcherX), 0, 4096, DEFAULT_SETTINGS.launcherX),
+    launcherY: clamp(Number(input.launcherY), 0, 4096, DEFAULT_SETTINGS.launcherY)
   };
 }
 function normalizeState(raw, generateId) {
@@ -1178,8 +1184,32 @@ class SpellBookStore {
       return;
     return this.state.books.find((b) => b.id === bookId);
   }
+  getMaxFloatingBooks() {
+    return this.state.settings.showFloatingLauncher ? MAX_FLOATING_BOOKS - 1 : MAX_FLOATING_BOOKS;
+  }
   getVisibleFloatingBooks() {
-    return getVisibleFloatingBooks(this.state.books, this.activeContext, MAX_FLOATING_BOOKS);
+    return getVisibleFloatingBooks(this.state.books, this.activeContext, this.getMaxFloatingBooks());
+  }
+  toggleQuickOpen() {
+    const openVisible = this.getVisibleFloatingBooks();
+    if (openVisible.length > 0) {
+      for (const b of openVisible) {
+        b.windowState.isOpen = false;
+      }
+      this.emit();
+      this.scheduleSave(true);
+      return { opened: false, bookId: null };
+    }
+    const inScopeBooks = this.state.books.filter((b) => isBookInScope(b, this.activeContext));
+    const preferred = inScopeBooks.find((b) => b.id === this.state.lastActiveBookId) ?? inScopeBooks[0] ?? null;
+    if (!preferred) {
+      return { opened: false, bookId: null };
+    }
+    preferred.windowState.isOpen = true;
+    this.state.lastActiveBookId = preferred.id;
+    this.emit();
+    this.scheduleSave(true);
+    return { opened: true, bookId: preferred.id };
   }
   createBook(options) {
     const now = new Date().toISOString();
@@ -1196,7 +1226,7 @@ class SpellBookStore {
     win.activeEntryId = entryId;
     if (options.openImmediately) {
       const openInScope = this.getVisibleFloatingBooks().length;
-      win.isOpen = openInScope < MAX_FLOATING_BOOKS;
+      win.isOpen = openInScope < this.getMaxFloatingBooks();
     }
     const book = {
       id: bookId,
@@ -1319,10 +1349,11 @@ Start writing your notes here...` }],
         };
       }
       const currentlyOpen = this.getVisibleFloatingBooks();
-      if (!book.windowState.isOpen && currentlyOpen.length >= MAX_FLOATING_BOOKS) {
+      const maxFloating = this.getMaxFloatingBooks();
+      if (!book.windowState.isOpen && currentlyOpen.length >= maxFloating) {
         return {
           ok: false,
-          reason: `Lumiverse allows up to ${MAX_FLOATING_BOOKS} open floating windows per extension. Close one first.`
+          reason: `Up to ${maxFloating} floating books can be open at once${this.state.settings.showFloatingLauncher ? " while the floating launcher is enabled" : ""}. Close one first.`
         };
       }
       book.windowState.isOpen = true;
@@ -2313,6 +2344,58 @@ var SPELL_BOOK_STYLES = `
   line-height: 1.4;
 }
 
+/* ---------- Floating Launcher Orb Widget ---------- */
+
+.sb-launcher {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--sb-accent, #a78bfa) 48%, rgba(255, 255, 255, 0.2));
+  background: color-mix(in srgb, var(--surface-primary, #13121c) 84%, transparent);
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  color: var(--text-primary, #f3f1fb);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  padding: 0;
+  user-select: none;
+}
+
+.sb-launcher:hover {
+  transform: scale(1.06);
+  border-color: var(--accent, var(--primary, #a78bfa));
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5), 0 0 14px color-mix(in srgb, var(--accent, #a78bfa) 38%, transparent);
+}
+
+.sb-launcher.is-open {
+  border-color: var(--accent, var(--primary, #a78bfa));
+  background: color-mix(in srgb, var(--accent, #a78bfa) 28%, var(--surface-primary, #13121c));
+}
+
+.sb-launcher-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent, var(--primary, #a78bfa));
+  color: #0e0b16;
+  font-size: 10.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
 @media (max-width: 560px) {
   .sb-sidebar {
     position: absolute;
@@ -2351,9 +2434,10 @@ function setupWidget(ctx, target) {
   const resolveAndBind = () => {
     if (!store.isLoaded())
       return;
-    const visible = store.getVisibleFloatingBooks();
     const state = store.getState();
-    const chosen = visible[target.index] ?? state.books[0] ?? null;
+    const visible = store.getVisibleFloatingBooks();
+    const bookIndex = state.settings.showFloatingLauncher ? Math.max(0, target.index - 1) : target.index;
+    const chosen = visible[bookIndex] ?? visible[0] ?? state.books[0] ?? null;
     if (!chosen) {
       targetHandle.root.innerHTML = `<div class="sb-root sb-mode-popout"><div class="sb-empty">No Spell Book available.</div></div>`;
       return;

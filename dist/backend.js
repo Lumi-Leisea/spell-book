@@ -9,7 +9,10 @@ var DEFAULT_SETTINGS = {
   paginateCharLimit: 2800,
   doubleClickToEdit: true,
   snapToEdge: true,
-  touchScrollMode: "guarded"
+  touchScrollMode: "guarded",
+  showFloatingLauncher: true,
+  launcherX: 24,
+  launcherY: 140
 };
 function createDefaultWindowState(index = 0) {
   const offset = index % 4 * 32;
@@ -69,7 +72,10 @@ function normalizeSettings(raw) {
     paginateCharLimit: clamp(Number(input.paginateCharLimit), 600, 12000, DEFAULT_SETTINGS.paginateCharLimit),
     doubleClickToEdit: typeof input.doubleClickToEdit === "boolean" ? input.doubleClickToEdit : DEFAULT_SETTINGS.doubleClickToEdit,
     snapToEdge: typeof input.snapToEdge === "boolean" ? input.snapToEdge : DEFAULT_SETTINGS.snapToEdge,
-    touchScrollMode: VALID_TOUCH_MODES.has(input.touchScrollMode) ? input.touchScrollMode : DEFAULT_SETTINGS.touchScrollMode
+    touchScrollMode: VALID_TOUCH_MODES.has(input.touchScrollMode) ? input.touchScrollMode : DEFAULT_SETTINGS.touchScrollMode,
+    showFloatingLauncher: typeof input.showFloatingLauncher === "boolean" ? input.showFloatingLauncher : DEFAULT_SETTINGS.showFloatingLauncher,
+    launcherX: clamp(Number(input.launcherX), 0, 4096, DEFAULT_SETTINGS.launcherX),
+    launcherY: clamp(Number(input.launcherY), 0, 4096, DEFAULT_SETTINGS.launcherY)
   };
 }
 function normalizeState(raw, generateId) {

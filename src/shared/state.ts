@@ -51,6 +51,12 @@ export function normalizeSettings(raw: Partial<SpellBookSettings> | null | undef
     touchScrollMode: VALID_TOUCH_MODES.has(input.touchScrollMode as TouchScrollPreference)
       ? (input.touchScrollMode as TouchScrollPreference)
       : DEFAULT_SETTINGS.touchScrollMode,
+    showFloatingLauncher:
+      typeof input.showFloatingLauncher === "boolean"
+        ? input.showFloatingLauncher
+        : DEFAULT_SETTINGS.showFloatingLauncher,
+    launcherX: clamp(Number(input.launcherX), 0, 4096, DEFAULT_SETTINGS.launcherX),
+    launcherY: clamp(Number(input.launcherY), 0, 4096, DEFAULT_SETTINGS.launcherY),
   };
 }
 

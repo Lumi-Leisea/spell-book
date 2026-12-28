@@ -427,10 +427,10 @@ describe("Scoping, Floating Widgets, Desktop Pop-Outs, and Lifecycle", () => {
     const b1 = mainStore.createBook({ name: "Popout Grimoire", scope: "global", openImmediately: true });
     await Bun.sleep(20);
 
-    // Mount Desktop pop-out for widget index 1
+    // Mount Desktop pop-out for widget index 2 (index 0 = floating launcher orb, index 1 = b0, index 2 = b1)
     const popoutFe = host.createFrontendContext("desktop-popout-1");
     const teardownPopout = setupWidget(popoutFe.ctx, {
-      index: 1,
+      index: 2,
       title: "Popout Grimoire",
       width: 640,
       height: 500,
@@ -438,18 +438,19 @@ describe("Scoping, Floating Widgets, Desktop Pop-Outs, and Lifecycle", () => {
     });
     await Bun.sleep(20);
 
-    // Must register 2 widgets (index 0 hidden placeholder + index 1 visible target)
-    expect(popoutFe.createdWidgets.length).toBe(2);
+    // Must register 3 widgets (index 0 & 1 hidden placeholders + index 2 visible target)
+    expect(popoutFe.createdWidgets.length).toBe(3);
     expect(popoutFe.createdWidgets[0]!.visible).toBe(false);
-    expect(popoutFe.createdWidgets[1]!.visible).toBe(true);
-    expect(popoutFe.createdWidgets[1]!.handle.root.innerHTML).toContain("Popout Grimoire");
+    expect(popoutFe.createdWidgets[1]!.visible).toBe(false);
+    expect(popoutFe.createdWidgets[2]!.visible).toBe(true);
+    expect(popoutFe.createdWidgets[2]!.handle.root.innerHTML).toContain("Popout Grimoire");
 
     // Edit b1 from main window and verify backend broadcasts live update to pop-out
     const entryId = b1.entries[0]!.id;
     mainStore.setPageContent(b1.id, entryId, 0, "# Live Synced Content");
     await Bun.sleep(250);
 
-    expect(popoutFe.createdWidgets[1]!.handle.root.innerHTML).toContain("Live Synced Content");
+    expect(popoutFe.createdWidgets[2]!.handle.root.innerHTML).toContain("Live Synced Content");
 
     // Verify clean logout teardown on pop-out
     popoutFe.emitFrontendEvent("USER_LOGGED_OUT", { userId: "user-1", reason: "logout" });
@@ -458,6 +459,24 @@ describe("Scoping, Floating Widgets, Desktop Pop-Outs, and Lifecycle", () => {
 
     teardownPopout();
     mainStore.destroy();
+    stopBackend();
+  });
+
+  test("mounts floating launcher orb widget at index 0 and toggles open books cleanly", async () => {
+    const host = createMockHost();
+    const stopBackend = registerSpellBookBackend(host.backendApi);
+    const fe = host.createFrontendContext("main-launcher");
+    const teardown = setup(fe.ctx);
+
+    await Bun.sleep(25);
+    // Index 0 is the 48x48 floating launcher orb
+    expect(fe.createdWidgets.length).toBe(1);
+    expect(fe.createdWidgets[0]!.width).toBe(48);
+    expect(fe.createdWidgets[0]!.height).toBe(48);
+    expect(fe.createdWidgets[0]!.handle.root.innerHTML).toContain("sb-launcher");
+
+    teardown();
+    expect(fe.createdWidgets[0]!.destroyed).toBe(true);
     stopBackend();
   });
 

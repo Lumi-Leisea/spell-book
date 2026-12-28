@@ -1,6 +1,6 @@
 {
   "name": "spell-book",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A glassmorphism multi-book Markdown notepad for Lumiverse with Global, Character, and Chat scopes, page-turn animations, and Lumiverse Desktop pop-out windows.",
   "author": "Eleisea",
   "private": true,
